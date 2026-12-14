@@ -1,6 +1,6 @@
 # opencode-feishu-remote：使用飞书操作本地Open Code实现远程加班
 
-[![GitHub](https://img.shields.io/badge/GitHub-NGC13009%2FOpenCode-feishu-remote-181717?logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote)
+[![GitHub](https://img.shields.io/badge/GitHub-NGC13009%2FOpenCode--feishu--remote-181717?logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote)
 [![npm](https://img.shields.io/npm/v/opencode-feishu-remote?logo=npm&label=npm)](https://www.npmjs.com/package/opencode-feishu-remote)
 [![tag](https://img.shields.io/github/v/tag/NGC13009/OpenCode-feishu-remote?label=tag&logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote/releases)
 [![license](https://img.shields.io/badge/license-GPL--3.0--only-green)](./LICENSE)
