@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-14
+
+### 新增
+
+- 状态卡展示整机内存用量（已用/总量，单位 GiB，保留两位小数）。
+
 ## [1.1.0] - 2026-12-14
 
 ### 新增
@@ -39,6 +45,7 @@
 - 面向 OpenCode V2，开发基线为 `v2.5.1`。
 - 镜像不按工作区过滤：本地与其他项目的操作同样会推送到飞书，工作区只决定新建会话与 `/sessions` 列表范围。
 
-[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/NGC13009/OpenCode-feishu-remote/releases/tag/v1.0.0

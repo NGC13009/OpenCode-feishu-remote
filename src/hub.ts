@@ -57,6 +57,7 @@ import { handleCommand, parseCommand, resolveCommandName } from "./bridge/comman
 import { commandEchoText, type CommandEcho } from "./bridge/format"
 import { collectHistory } from "./history"
 import { summarizeActivity, type ActivityStats } from "./activity"
+import { readSystemMemory } from "./system"
 import { errorMessage, logError, logInfo, logWarn } from "./log"
 import type { ConnectionPhase, PluginEvent, SessionInfoLike, StatusSnapshot } from "./types"
 import { FeishuRemoteRpc } from "./rpc"
@@ -3035,6 +3036,7 @@ export class Hub {
         pluginVersion: VERSION,
         opencodeVersion: this.appVersion,
         activity,
+        memory: readSystemMemory(),
         thinking: this.cardOption("thinking").value,
         pushScope: MIRROR_SCOPE_LABELS[this.pushScope().value],
         command: options.command,

@@ -831,6 +831,14 @@ describe("交互卡片", () => {
     expect(JSON.stringify(card)).toContain("🧠思考过程展示：已关闭")
   })
 
+  test("状态卡按两位小数展示系统内存已用/总量", () => {
+    const card = statusCard({
+      pluginVersion: "0.1.0",
+      memory: { used: 12.5 * 1024 ** 3, total: 32 * 1024 ** 3 },
+    })
+    expect(JSON.stringify(card)).toContain("💾系统内存：12.50/32.00 GiB")
+  })
+
   test("状态卡把工作区与执行中放在顶部，计算机本地 OpenCode 端未查看默认折叠", () => {
     const card = statusCard({
       focus: "修复登录",

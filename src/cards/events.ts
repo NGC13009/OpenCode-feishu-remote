@@ -3,6 +3,7 @@ import type { ActivityStats } from "../activity"
 import type { DirectoryEntry } from "../directory"
 import type { HistoryTurn } from "../history"
 import { paginateHistory } from "../history"
+import { formatSystemMemory, type SystemMemory } from "../system"
 import { commandEchoMarkdown, formatContextSize, formatUsageLine, oneLine, truncateHead, type CommandEcho, type UsageInfo } from "../bridge/format"
 import { MODEL_PAGE_SIZE, modelKey, modelPageCount, recentKeys, type ModelRef, type ModelSummary } from "../models"
 import { ACTION, focusButton } from "./actions"
@@ -869,6 +870,8 @@ export function statusCard(input: {
   pluginVersion: string
   opencodeVersion?: string
   activity?: ActivityStats
+  /** 整机内存用量；省略时不展示。 */
+  memory?: SystemMemory
   thinking?: boolean
   /** 当前推送范围文案；省略时不展示。 */
   pushScope?: string
@@ -884,6 +887,7 @@ export function statusCard(input: {
     `- 插件版本：${input.pluginVersion}`,
     `- OpenCode 版本：${input.opencodeVersion ?? "未知"}`,
   ]
+  if (input.memory) details.push(`- 💾系统内存：${formatSystemMemory(input.memory)}（已用/总量）`)
   if (typeof input.thinking === "boolean") {
     details.push(`- 🧠思考过程展示：${input.thinking ? "已开启" : "已关闭"}`)
   }
