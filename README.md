@@ -1,7 +1,8 @@
 # opencode-feishu-remote：使用飞书操作本地Open Code实现远程加班
 
 [![GitHub](https://img.shields.io/badge/GitHub-NGC13009%2FOpenCode-feishu-remote-181717?logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote)
-[![version](https://img.shields.io/badge/version-1.0.0-blue)](https://github.com/NGC13009/OpenCode-feishu-remote/releases)
+[![npm](https://img.shields.io/npm/v/opencode-feishu-remote?logo=npm&label=npm)](https://www.npmjs.com/package/opencode-feishu-remote)
+[![tag](https://img.shields.io/github/v/tag/NGC13009/OpenCode-feishu-remote?label=tag&logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote/releases)
 [![license](https://img.shields.io/badge/license-GPL--3.0--only-green)](./LICENSE)
 
 把 OpenCode V2 的能力延伸到飞书：使用任意手机或者电脑上的飞书作为 OpenCode 的另一个客户端。
@@ -40,7 +41,7 @@
 
 ### 安装
 
-从 npm 安装：
+从 [npm](https://www.npmjs.com/package/opencode-feishu-remote) 安装：
 
 ```bash
 opencode plugin add opencode-feishu-remote
