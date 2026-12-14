@@ -1,5 +1,9 @@
 # opencode-feishu-remote：使用飞书操作本地Open Code实现远程加班
 
+[![GitHub](https://img.shields.io/badge/GitHub-NGC13009%2FOpenCode-feishu-remote-181717?logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote)
+[![version](https://img.shields.io/badge/version-1.0.0-blue)](https://github.com/NGC13009/OpenCode-feishu-remote/releases)
+[![license](https://img.shields.io/badge/license-GPL--3.0--only-green)](./LICENSE)
+
 把 OpenCode V2 的能力延伸到飞书：使用任意手机或者电脑上的飞书作为 OpenCode 的另一个客户端。
 
 它和本地 TUI 共用同一个 server、同一批会话，可以查看执行过程、批准权限、回答问题、切换会话与工作区、收发文件等。尽可能使用动态卡片，以减少大多数不必要的提示消息通知，同时保留所有真正需要值得用户注意到的提示信息，保证不会遗漏重要内容。
@@ -393,10 +397,11 @@ bun test
 - 卡片构造：`src/cards/`
 - TUI 部分：`src/tui.tsx`
 - RPC 契约：`src/rpc.ts`
+- 版本变更：[CHANGELOG.md](./CHANGELOG.md)
 
 ## 许可证
 
-[OpenCode-feishu-remote](https://github.com/NGC13009/OpenCode-feishu-remote.git)以 GNU General Public License v3.0发布.
+[OpenCode-feishu-remote](https://github.com/NGC13009/OpenCode-feishu-remote)以 GNU General Public License v3.0发布.
 
 [LICENSE](./LICENSE)
 

@@ -1,8 +1,16 @@
 {
   "name": "opencode-feishu-remote",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "OpenCode 飞书远程插件：把 TUI 的能力延伸到飞书",
   "type": "module",
+  "homepage": "https://github.com/NGC13009/OpenCode-feishu-remote",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NGC13009/OpenCode-feishu-remote.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NGC13009/OpenCode-feishu-remote/issues"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./rpc": "./src/rpc.ts",
@@ -10,7 +18,8 @@
   },
   "files": [
     "src",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "keywords": [
     "opencode",
