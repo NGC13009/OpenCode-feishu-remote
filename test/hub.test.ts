@@ -18,6 +18,7 @@ beforeAll(() => {
   process.env.OPENCODE_FEISHU_REMOTE_STATE = join(root, "state.json")
   process.env.OPENCODE_FEISHU_REMOTE_CONFIG = join(root, "config.json")
   process.env.OPENCODE_FEISHU_REMOTE_LOG = join(root, "test.log")
+  process.env.OPENCODE_FEISHU_REMOTE_MODEL_STATE = join(root, "model.json")
   resetConfigCache()
 })
 
@@ -26,6 +27,7 @@ afterAll(() => {
   delete process.env.OPENCODE_FEISHU_REMOTE_STATE
   delete process.env.OPENCODE_FEISHU_REMOTE_CONFIG
   delete process.env.OPENCODE_FEISHU_REMOTE_LOG
+  delete process.env.OPENCODE_FEISHU_REMOTE_MODEL_STATE
   resetConfigCache()
 })
 
@@ -472,29 +474,87 @@ describe("工作区", () => {
 })
 
 describe("模型切换", () => {
+  const catalog = [
+    { id: "deepseek", providerID: "lbz", name: "DeepSeek V4", status: "active", enabled: true, limit: { context: 1_048_576 } },
+    { id: "deepseek-v4-pro", providerID: "deepseek", name: "DeepSeek V4 Pro", status: "active", enabled: true },
+    { id: "anthropic/claude-sonnet-4", providerID: "openrouter", name: "Claude Sonnet 4", status: "active", enabled: true },
+  ]
+
+  function modelHub(switchModel: (args: Record<string, any>) => Promise<void>) {
+    return makeHub({
+      location: { directory: "E:/workspace" },
+      model: {
+        list: async () => ({ data: catalog }),
+      },
+      session: {
+        get: async ({ sessionID }: { sessionID: string }) => ({
+          id: sessionID,
+          location: { directory: "E:/workspace" },
+          model: { providerID: "lbz", id: "deepseek" },
+        }),
+        switchModel,
+      },
+    }, { focusSessionID: "ses_1" })
+  }
+
   test("没有焦点会话时拒绝切换模型", async () => {
     const hub = makeHub({ session: {} })
     await expect(hub.switchModel("lbz/deepseek")).rejects.toThrow("当前没有焦点会话")
   })
 
-  test("模型名缺少 provider 时拒绝", async () => {
-    const hub = makeHub({ session: {} }, { focusSessionID: "ses_1" })
-    await expect(hub.switchModel("deepseek")).rejects.toThrow("provider/model")
+  test("完整 provider/model 直接切换", async () => {
+    const switched: Record<string, any>[] = []
+    const hub = modelHub(async (args) => {
+      switched.push(args)
+    })
+
+    const model = await hub.switchModel("lbz/deepseek")
+    expect(model.name).toBe("DeepSeek V4")
+    expect(switched).toEqual([{ sessionID: "ses_1", model: { providerID: "lbz", id: "deepseek" } }])
   })
 
-  test("合法模型名拆分为 provider 与 id", async () => {
+  test("模型 ID 唯一时自动补全 provider", async () => {
     const switched: Record<string, any>[] = []
-    const hub = makeHub({
-      location: { directory: "E:/workspace" },
-      session: {
-        switchModel: async (args: Record<string, any>) => {
-          switched.push(args)
-        },
-      },
-    }, { focusSessionID: "ses_1" })
+    const hub = modelHub(async (args) => {
+      switched.push(args)
+    })
 
-    await hub.switchModel("lbz/deepseek")
-    expect(switched).toEqual([{ sessionID: "ses_1", model: { providerID: "lbz", id: "deepseek" } }])
+    await hub.switchModel("deepseek-v4-pro")
+    expect(switched).toEqual([{ sessionID: "ses_1", model: { providerID: "deepseek", id: "deepseek-v4-pro" } }])
+  })
+
+  test("模型 ID 含斜杠时保留完整 ID", async () => {
+    const switched: Record<string, any>[] = []
+    const hub = modelHub(async (args) => {
+      switched.push(args)
+    })
+
+    await hub.switchModel("openrouter/anthropic/claude-sonnet-4")
+    expect(switched).toEqual([
+      { sessionID: "ses_1", model: { providerID: "openrouter", id: "anthropic/claude-sonnet-4" } },
+    ])
+  })
+
+  test("按列表序号切换", async () => {
+    const switched: Record<string, any>[] = []
+    const hub = modelHub(async (args) => {
+      switched.push(args)
+    })
+
+    await hub.switchModel("3")
+    expect(switched).toEqual([
+      { sessionID: "ses_1", model: { providerID: "openrouter", id: "anthropic/claude-sonnet-4" } },
+    ])
+  })
+
+  test("找不到模型时给出提示，不会尝试拆分猜测", async () => {
+    const hub = modelHub(async () => {})
+    await expect(hub.switchModel("no-such-model")).rejects.toThrow("找不到模型")
+  })
+
+  test("短名称命中多个模型时列出候选", async () => {
+    const hub = modelHub(async () => {})
+    await expect(hub.switchModel("deep")).rejects.toThrow("匹配多个")
   })
 })
 

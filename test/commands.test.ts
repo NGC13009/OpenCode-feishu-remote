@@ -19,10 +19,11 @@ interface Calls {
   histories: unknown[]
   failures: { reason: string; detail?: string; command?: unknown }[]
   removals: number
+  models: { page: number; command?: unknown }[]
 }
 
 function fakeHub(native: string[] = ["review", "init"]) {
-  const calls: Calls = { replies: [], commands: [], help: 0, helpCommands: [], statuses: [], sessionEchoes: [], focus: [], directories: [], browsed: [], pages: [], cardModes: [], pushModes: [], histories: [], failures: [], removals: 0 }
+  const calls: Calls = { replies: [], commands: [], help: 0, helpCommands: [], statuses: [], sessionEchoes: [], focus: [], directories: [], browsed: [], pages: [], cardModes: [], pushModes: [], histories: [], failures: [], removals: 0, models: [] }
   const cardOptions: Record<string, { value: boolean; overridden: boolean }> = {
     progress: { value: true, overridden: false },
     thinking: { value: false, overridden: true },
@@ -53,7 +54,14 @@ function fakeHub(native: string[] = ["review", "init"]) {
     focusSessionID: () => "ses_1",
     getSessionInfo: async () => ({ id: "ses_1", agent: "build", model: { providerID: "p", id: "m" } }),
     switchAgent: async () => {},
-    switchModel: async () => {},
+    switchModel: async (ref: string) => {
+      const [providerID, ...rest] = ref.split("/")
+      const id = rest.join("/") || ref
+      return { providerID: providerID || "lbz", id, name: id }
+    },
+    sendModels: async (page: number, command?: unknown) => {
+      calls.models.push({ page, command })
+    },
     interrupt: async () => {},
     compact: async () => {},
     cardOption: (key: string) => cardOptions[key] ?? { value: true, overridden: false },
@@ -411,6 +419,24 @@ describe("飞书指令路由", () => {
     expect(calls.removals).toBe(0)
     expect(calls.failures).toHaveLength(0)
     expect(calls.replies.join()).toContain("指令执行失败：当前没有焦点会话")
+  })
+
+  test("/model 与 /models 不带参数时都发送模型列表卡片", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/model", message)
+    await handleCommand(hub, "/models", message)
+    expect(calls.models).toEqual([
+      { page: 0, command: { name: "model", typed: "model" } },
+      { page: 0, command: { name: "models", typed: "models" } },
+    ])
+    expect(calls.replies).toHaveLength(0)
+  })
+
+  test("/model 带参数时解析并切换，回执实际模型", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/model lbz/deepseek", message)
+    expect(calls.replies).toEqual(["已执行 /model\n\n已切换到模型 lbz/deepseek。"])
+    expect(calls.models).toHaveLength(0)
   })
 })
 

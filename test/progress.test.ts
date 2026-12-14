@@ -265,7 +265,7 @@ describe("过程卡", () => {
     expect(card.usageInfo().contextUsed).toBe(5750)
     expect(card.usageInfo().contextLimit).toBe(200_000)
     const rendered = JSON.stringify(card.render(DEFAULT_CONFIG))
-    expect(rendered).toContain("上下文 5.75k/200.00k")
+    expect(rendered).toContain("上下文 5,750/200,000")
   })
 
   test("没有模型上下文上限时不展示上下文占用", () => {

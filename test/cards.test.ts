@@ -5,6 +5,7 @@ import {
   cancelledCard,
   directoryBrowserCard,
   errorCard,
+  modelsCard,
   permissionCard,
   planCard,
   questionCard,
@@ -556,6 +557,55 @@ describe("交互卡片", () => {
     expect((columns[1]?.elements as Record<string, unknown>[])[0]?.tag).toBe("markdown")
   })
 
+  test("模型列表：最近使用优先标记、序号连续、当前模型置灰", () => {
+    const models = Array.from({ length: 12 }, (_, index) => ({
+      providerID: "p",
+      id: `m${index + 1}`,
+      name: `Model ${index + 1}`,
+      context: 1024,
+    }))
+    const card = modelsCard({
+      models,
+      current: { providerID: "p", id: "m1" },
+      recent: [{ providerID: "p", id: "m2" }],
+      page: 0,
+    })
+    const text = JSON.stringify(card)
+    expect(text).toContain("第 1 / 2 页")
+    expect(text).toContain("共 12 个可用模型")
+    expect(text).toContain("1. `p/m1`")
+    expect(text).toContain("2. `p/m2` 🕘")
+    expect(text).toContain("当前已在该模型")
+    expect(text).toContain("上下文 1,024")
+    const items = buttons(card)
+    const current = items.find((item) => JSON.stringify(item).includes("m1"))
+    expect(current?.disabled).toBe(true)
+    expect(JSON.stringify(items)).toContain("下一页")
+    expect(JSON.stringify(items)).not.toContain("上一页")
+  })
+
+  test("模型列表最后一页只给上一页，序号按完整列表继续", () => {
+    const models = Array.from({ length: 12 }, (_, index) => ({
+      providerID: "p",
+      id: `m${index + 1}`,
+      name: `Model ${index + 1}`,
+    }))
+    const card = modelsCard({ models, recent: [], page: 1 })
+    const text = JSON.stringify(card)
+    expect(text).toContain("第 2 / 2 页")
+    expect(text).toContain("11. `p/m11`")
+    expect(text).toContain("12. `p/m12`")
+    expect(text).not.toContain("1. `p/m1`")
+    const items = JSON.stringify(buttons(card))
+    expect(items).toContain("上一页")
+    expect(items).not.toContain("下一页")
+  })
+
+  test("模型列表为空时给出说明", () => {
+    const card = modelsCard({ models: [], recent: [], page: 0 })
+    expect(JSON.stringify(card)).toContain("当前没有可用模型")
+  })
+
   test("会话列表标注范围：全部项目或当前工作区", () => {
     const all = sessionsCard({ sessions: [], page: 0, total: 0, hasPrevious: false, hasNext: false, all: true })
     expect(JSON.stringify(all)).toContain("范围：全部项目")
@@ -722,15 +772,17 @@ describe("交互卡片", () => {
     expect(text).toContain("任意指定工作区")
   })
 
-  test("当前工作区显示为已选择的强调按钮，其余仍可切换", () => {
+  test("当前工作区显示为置灰的已选择按钮，其余仍可切换", () => {
     const card = workspacesCard({ workspaces: ["E:/a", "E:/b"], current: "E:/b" })
     const items = buttons(card)
     expect(items).toHaveLength(2)
     expect(items[0]?.type).toBe("default")
     expect(items[0]?.text).toEqual({ tag: "plain_text", content: "切换到" })
     expect(items[0]?.disabled).toBeUndefined()
-    expect(items[1]?.type).toBe("primary_filled")
+    expect(items[1]?.type).toBe("default")
     expect(items[1]?.text).toEqual({ tag: "plain_text", content: "✅ 已选择" })
+    expect(items[1]?.disabled).toBe(true)
+    expect((items[1]?.disabled_tips as any)?.content).toContain("当前已在该工作区")
     expect((items[1]?.behaviors as any[])[0]?.value).toEqual({ a: ACTION.workspaceCurrent })
   })
 
@@ -779,7 +831,7 @@ describe("交互卡片", () => {
     expect(JSON.stringify(card)).toContain("🧠思考过程展示：已关闭")
   })
 
-  test("状态卡把工作区、执行中和计算机本地 OpenCode 端未查看放在顶部，其余默认折叠", () => {
+  test("状态卡把工作区与执行中放在顶部，计算机本地 OpenCode 端未查看默认折叠", () => {
     const card = statusCard({
       focus: "修复登录",
       workspace: "E:/repo",
@@ -795,14 +847,15 @@ describe("交互卡片", () => {
     const head = bodyElements(card)[0]!
     const detail = bodyElements(card)[1]!
     const headText = String(head.content)
-    for (const key of ["焦点会话", "工作区", "执行中", "计算机本地 OpenCode 端未查看"]) {
+    for (const key of ["焦点会话", "工作区", "执行中"]) {
       expect(headText).toContain(key)
     }
     expect(headText.indexOf("工作区")).toBeLessThan(headText.indexOf("执行中"))
-    expect(headText.indexOf("执行中")).toBeLessThan(headText.indexOf("计算机本地 OpenCode 端未查看"))
     expect(headText).not.toContain("插件版本")
+    expect(headText).not.toContain("计算机本地 OpenCode 端未查看")
     expect(detail.tag).toBe("collapsible_panel")
     expect(detail.expanded).toBe(false)
+    expect(JSON.stringify(detail)).toContain("计算机本地 OpenCode 端未查看过：3 个会话")
   })
 
   test("活跃统计读取失败时给出说明", () => {

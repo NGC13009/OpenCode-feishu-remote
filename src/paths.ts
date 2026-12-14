@@ -13,6 +13,20 @@ export function opencodeDataDir(): string {
   return xdg ? join(xdg, "opencode") : join(homedir(), ".local", "share", "opencode")
 }
 
+/** OpenCode 状态目录，TUI 的本地偏好（最近模型等）放在这里。 */
+export function opencodeStateDir(): string {
+  const xdg = process.env.XDG_STATE_HOME
+  return xdg ? join(xdg, "opencode") : join(homedir(), ".local", "state", "opencode")
+}
+
+/**
+ * TUI 的模型偏好文件。插件只读取其中的最近使用列表，让飞书侧的模型顺序与 TUI 一致；
+ * 不写入该文件，避免和 TUI 自己的原子写入互相覆盖。
+ */
+export function modelPreferencePath(): string {
+  return process.env.OPENCODE_FEISHU_REMOTE_MODEL_STATE ?? join(opencodeStateDir(), "model.json")
+}
+
 export function configPath(): string {
   return process.env.OPENCODE_FEISHU_REMOTE_CONFIG ?? join(opencodeConfigDir(), "opencode-feishu-remote.json")
 }

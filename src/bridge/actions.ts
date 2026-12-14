@@ -231,6 +231,33 @@ export async function handleCardAction(hub: Hub, action: IncomingCardAction): Pr
       return toast("info", "正在翻页…")
     }
 
+    case ACTION.modelPage: {
+      if (!action.messageID) return toast("error", "缺少卡片消息")
+      const messageID = action.messageID
+      const direction = str(value.d) === "prev" ? "prev" : "next"
+      // 翻页与列表卡片一样是原地 patch，必须等回调应答落地之后才提交。
+      afterRespond(async () => {
+        const result = await hub.turnModelPage(messageID, direction)
+        if (!result.ok) await hub.sendText(result.message ?? "无法翻页")
+      })
+      return toast("info", "正在翻页…")
+    }
+
+    case ACTION.model: {
+      const providerID = str(value.p)
+      const modelID = str(value.m)
+      if (!providerID || !modelID) return toast("error", "缺少模型")
+      const messageID = action.messageID
+      afterRespond(async () => {
+        try {
+          await hub.switchModelByKey(providerID, modelID, messageID)
+        } catch (error) {
+          await hub.sendText(`切换模型失败：${errorMessage(error)}`)
+        }
+      })
+      return toast("info", "正在切换模型…")
+    }
+
     case ACTION.agent: {
       const agent = str(value.name)
       if (!agent) return toast("error", "缺少 agent")

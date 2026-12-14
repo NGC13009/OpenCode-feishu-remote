@@ -206,7 +206,7 @@ export function panel(title: string, elements: CardElement[], expanded: boolean)
   }
 }
 
-export type ButtonType = "primary" | "primary_filled" | "default" | "danger"
+export type ButtonType = "primary" | "default" | "danger"
 
 export interface ButtonOptions {
   /** 置灰并阻止点击；飞书按钮的 disabled 字段。 */

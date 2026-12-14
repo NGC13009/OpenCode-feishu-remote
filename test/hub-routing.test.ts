@@ -21,6 +21,7 @@ beforeAll(() => {
   process.env.OPENCODE_FEISHU_REMOTE_CONFIG = join(root, "config.json")
   process.env.OPENCODE_FEISHU_REMOTE_LOG = join(root, "test.log")
   process.env.OPENCODE_FEISHU_REMOTE_SECRETS = secretsFile
+  process.env.OPENCODE_FEISHU_REMOTE_MODEL_STATE = join(root, "model.json")
   writeFileSync(
     process.env.OPENCODE_FEISHU_REMOTE_STATE,
     JSON.stringify({ schemaVersion: 1, enabled: false, workspaces: [], updatedAt: 0 }),
@@ -33,6 +34,7 @@ afterAll(() => {
   delete process.env.OPENCODE_FEISHU_REMOTE_CONFIG
   delete process.env.OPENCODE_FEISHU_REMOTE_LOG
   delete process.env.OPENCODE_FEISHU_REMOTE_SECRETS
+  delete process.env.OPENCODE_FEISHU_REMOTE_MODEL_STATE
 })
 
 function seedSessions(): Map<string, SessionInfoLike> {
@@ -482,6 +484,77 @@ describe("工作区选择器", () => {
     expect(result.ok).toBe(true)
     expect((hub as any).picker.get()?.messageID).toBe("om_card_2")
     expect(rec.sentCards).toHaveLength(2)
+  })
+
+  test("模型列表卡片按 TUI 最近使用排序，翻页原地刷新并标记切换结果", async () => {
+    const { hub, a } = makeHub({ focusSessionID: "ses_a", workspaceDirectory: dirA })
+    const rec = recordingClient()
+    ;(hub as any).client = rec.client
+    ;(hub as any).state = { ...(hub as any).state, enabled: true }
+    a.ctx.model.list = async () => ({
+      data: Array.from({ length: 25 }, (_, index) => ({
+        id: `m${index + 1}`,
+        providerID: "p",
+        name: `Model ${index + 1}`,
+        status: "active",
+        enabled: true,
+        limit: { context: 1_048_576 },
+      })),
+    })
+    const modelState = join(root, "model.json")
+    writeFileSync(modelState, JSON.stringify({ recent: [{ providerID: "p", modelID: "m25" }] }))
+    try {
+      await hub.sendModels(0)
+      let card = JSON.stringify(rec.sentCards[0])
+      expect(card).toContain("第 1 / 3 页")
+      expect(card).toContain("1. `p/m25` 🕘")
+
+      await hub.switchModelByKey("p", "m2", "om_card_1")
+      expect(a.calls.sessionSwitchModel).toEqual([{ sessionID: "ses_a", model: { providerID: "p", id: "m2" } }])
+      card = JSON.stringify(rec.patched.at(-1)?.card)
+      expect(card).toContain("`p/m2`")
+      expect(card).toContain("当前已在该模型")
+
+      const turned = await hub.turnModelPage("om_card_1", "next")
+      expect(turned.ok).toBe(true)
+      card = JSON.stringify(rec.patched.at(-1)?.card)
+      expect(card).toContain("第 2 / 3 页")
+      expect((hub as any).modelPages.get("om_card_1")).toMatchObject({ page: 1 })
+    } finally {
+      rmSync(modelState, { force: true })
+    }
+  })
+
+  test("模型列表补丁失败降级为新消息时，翻页状态跟随新卡片", async () => {
+    const { hub, a } = makeHub({ focusSessionID: "ses_a", workspaceDirectory: dirA })
+    const rec = recordingClient()
+    let patches = 0
+    rec.client.patchCard = async (messageID: string, card: Record<string, any>) => {
+      patches += 1
+      if (patches === 1) throw new Error("not patchable")
+      rec.patched.push({ messageID, card })
+    }
+    ;(hub as any).client = rec.client
+    ;(hub as any).state = { ...(hub as any).state, enabled: true }
+    a.ctx.model.list = async () => ({
+      data: Array.from({ length: 15 }, (_, index) => ({
+        id: `m${index + 1}`,
+        providerID: "p",
+        name: `Model ${index + 1}`,
+        status: "active",
+        enabled: true,
+      })),
+    })
+
+    await hub.sendModels(0)
+    const turned = await hub.turnModelPage("om_card_1", "next")
+
+    expect(turned.ok).toBe(true)
+    expect((hub as any).modelPages.has("om_card_1")).toBe(false)
+    expect((hub as any).modelPages.get("om_card_2")).toMatchObject({ page: 1 })
+    // 新卡片上的按钮必须还能继续翻页。
+    const again = await hub.turnModelPage("om_card_2", "prev")
+    expect(again.ok).toBe(true)
   })
 
   test("列表卡片补丁失败降级为新消息时，翻页状态跟随新卡片", async () => {
@@ -1016,7 +1089,7 @@ describe("过程卡轮次", () => {
 
     expect(b.calls.modelList).toHaveLength(1)
     expect(card.usageInfo()).toMatchObject({ contextUsed: 4150, contextLimit: 1_048_576 })
-    expect(JSON.stringify(card.render(DEFAULT_CONFIG))).toContain("上下文 4.15k/1048.58k")
+    expect(JSON.stringify(card.render(DEFAULT_CONFIG))).toContain("上下文 4,150/1,048,576")
   })
 })
 

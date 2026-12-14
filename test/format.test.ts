@@ -34,11 +34,11 @@ describe("平均速率", () => {
 })
 
 describe("上下文长度", () => {
-  test("不足 4k 用原始值，达到 4k 用两位小数的 k", () => {
-    expect(formatContextSize(3999)).toBe("3999")
-    expect(formatContextSize(4000)).toBe("4.00k")
-    expect(formatContextSize(12_345)).toBe("12.35k")
-    expect(formatContextSize(1_048_576)).toBe("1048.58k")
+  test("始终展示原始 token 数并按千位加逗号，不做 k/M 换算", () => {
+    expect(formatContextSize(999)).toBe("999")
+    expect(formatContextSize(3999)).toBe("3,999")
+    expect(formatContextSize(12_345)).toBe("12,345")
+    expect(formatContextSize(1_048_576)).toBe("1,048,576")
   })
 
   test("缺失或非正数显示 0", () => {
@@ -57,7 +57,7 @@ describe("用量行", () => {
   test("有已用与总上下文时在 tokens 后展示上下文占用", () => {
     const withContext = { ...usage, contextUsed: 12_345, contextLimit: 1_048_576 }
     expect(formatUsageLine(withContext, true)).toBe(
-      "lbz/deepseek · agent build · 51s · 9.0k tokens · 上下文 12.35k/1048.58k · 176 tok/s · $0.01",
+      "lbz/deepseek · agent build · 51s · 9.0k tokens · 上下文 12,345/1,048,576 · 176 tok/s · $0.01",
     )
   })
 

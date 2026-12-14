@@ -3,7 +3,8 @@ import type { ActivityStats } from "../activity"
 import type { DirectoryEntry } from "../directory"
 import type { HistoryTurn } from "../history"
 import { paginateHistory } from "../history"
-import { commandEchoMarkdown, formatUsageLine, oneLine, truncateHead, type CommandEcho, type UsageInfo } from "../bridge/format"
+import { commandEchoMarkdown, formatContextSize, formatUsageLine, oneLine, truncateHead, type CommandEcho, type UsageInfo } from "../bridge/format"
+import { MODEL_PAGE_SIZE, modelKey, modelPageCount, recentKeys, type ModelRef, type ModelSummary } from "../models"
 import { ACTION, focusButton } from "./actions"
 import { buildCard, button, COLORS, hr, listRow, md, panel, sessionCardTitle, sessionFooter, type ButtonType, type CardElement } from "./schema"
 
@@ -637,6 +638,57 @@ export function sessionsCard(input: {
 }
 
 /**
+ * 模型列表：最近使用优先，其余按模型目录顺序；每页固定条数，翻页原地刷新。
+ * 行格式与会话/工作区列表一致：左侧动作按钮、右侧序号与模型信息。
+ */
+export function modelsCard(input: {
+  models: ModelSummary[]
+  current?: ModelRef
+  recent: ModelRef[]
+  page: number
+  /** 由 /model 或 /models 打开时回显执行的指令。 */
+  command?: CommandEcho
+}): Record<string, unknown> {
+  const totalPages = modelPageCount(input.models.length)
+  const page = Math.min(Math.max(0, input.page), totalPages - 1)
+  const start = page * MODEL_PAGE_SIZE
+  const shown = input.models.slice(start, start + MODEL_PAGE_SIZE)
+  const recent = recentKeys(input.recent)
+  const currentKey = input.current ? modelKey(input.current) : undefined
+  const elements: CardElement[] = [
+    ...commandEchoElements(input.command),
+    md(`第 ${page + 1} / ${totalPages} 页 · 共 ${input.models.length} 个可用模型（🕘 为最近使用，每页最多 ${MODEL_PAGE_SIZE} 个）。`),
+  ]
+  if (shown.length === 0) {
+    elements.push(md("当前没有可用模型，请先在本地 OpenCode 连接模型提供商。"))
+  }
+  for (const [offset, model] of shown.entries()) {
+    const index = start + offset + 1
+    const key = modelKey(model)
+    const meta = [oneLine(model.name, 60)]
+    if (model.context) meta.push(`上下文 ${formatContextSize(model.context)}`)
+    const content = md(`${index}. \`${key}\`${recent.has(key) ? " 🕘" : ""}\n${meta.join(" · ")}`)
+    const action =
+      key === currentKey
+        ? button("✅ 已选择", { a: ACTION.model, p: model.providerID, m: model.id }, "default", {
+            disabled: true,
+            disabledTips: "当前已在该模型",
+          })
+        : button("切换到", { a: ACTION.model, p: model.providerID, m: model.id })
+    elements.push(listRow(action, content))
+  }
+  elements.push(hr())
+  if (page > 0) elements.push(button("⬅️ 上一页", { a: ACTION.modelPage, d: "prev" }))
+  if (page + 1 < totalPages) elements.push(button("下一页 ➡️", { a: ACTION.modelPage, d: "next" }))
+  elements.push(button("❓ 帮助", { a: ACTION.help }))
+  return buildCard({
+    title: "🤖 模型列表",
+    template: COLORS.info,
+    elements,
+  })
+}
+
+/**
  * 目录浏览器：点击子目录、上级目录只改插件内的候选路径，
  * 不切换工作区也不新建会话；下一步才进入确认阶段。
  */
@@ -781,11 +833,12 @@ export function workspacesCard(input: {
     let action: CardElement
     if (!selected) {
       action = button("切换到", { a: ACTION.workspace, dir: directory }, "default", disabled)
-    } else if (input.done) {
-      // 完成后整卡置灰，选中项只保留勾选文案。
-      action = button("✅ 已选择", { a: ACTION.workspaceCurrent }, "default", disabled)
     } else {
-      action = button("✅ 已选择", { a: ACTION.workspaceCurrent }, "primary_filled")
+      // 与会话、模型列表保持一致：当前项只保留勾选文案，置灰且不可点击。
+      action = button("✅ 已选择", { a: ACTION.workspaceCurrent }, "default", {
+        disabled: true,
+        disabledTips: input.done ? "本次选择已完成，请重新发送 /workspace" : "当前已在该工作区",
+      })
     }
     elements.push(listRow(action, md(`${index + 1}. \`${directory}\``)))
   }
@@ -837,7 +890,7 @@ export function statusCard(input: {
   if (input.activity) {
     const stats = input.activity
     primary.push(`- ⌛执行中：会话 ${stats.runningSessions} 个 · 工作区 ${stats.runningWorkspaces} 个`)
-    primary.push(`- 💻计算机本地 OpenCode 端未查看过：${stats.unviewedSessions} 个会话`)
+    details.push(`- 💻计算机本地 OpenCode 端未查看过：${stats.unviewedSessions} 个会话`)
     for (const window of stats.windows) {
       const label = window.minutes >= 60 ? `${window.minutes / 60} 小时` : `${window.minutes} 分钟`
       details.push(`- 🕐最近 ${label}有更新：会话 ${window.sessions} 个 · 工作区 ${window.workspaces} 个`)
@@ -866,7 +919,7 @@ export function helpCard(
     ["/ls [路径]", "浏览目录，确认后才打开工作区或新建会话"],
     ["/workspace [序号|路径|add 路径]", "工作区"],
     ["/agent [plan|build]", "切换 agent"],
-    ["/model [provider/model]", "切换模型"],
+    ["/model [provider/model|序号]", "列出可用模型（最近使用优先），或按名称、provider/model、序号切换；别名 /models"],
     ["/stop", "中断执行：停止所有生成与工具调用，等价于 TUI 中连按两次 Esc，停掉当前会话的所有操作"],
     ["/cancel", "出现权限批准请求或提问时使用：取消 AI 的这个请求，并让它尝试继续处理"],
     ["/compact", "压缩上下文"],
@@ -886,7 +939,7 @@ export function helpCard(
       (command) => `- \`/${command.name}\`${command.description ? ` — ${command.description}` : ""}`,
     )
     elements.push(md(`**OpenCode 指令**\n\n${nativeLines.join("\n")}`))
-    elements.push(md("直接发送 `/指令 参数` 即可执行；与飞书指令同名时使用 `/oc 指令 参数`。TUI 本地指令（如 `/models`、`/themes`）无法从飞书执行。\n\n指令支持唯一前缀补全（如 `/stat` 即 `/status`）；前缀同时命中多条指令时只列出候选，不会执行。"))
+    elements.push(md("直接发送 `/指令 参数` 即可执行；与飞书指令同名时使用 `/oc 指令 参数`。TUI 本地指令（如 `/themes`、`/editor`）无法从飞书执行。\n\n指令支持唯一前缀补全（如 `/stat` 即 `/status`）；前缀同时命中多条指令时只列出候选，不会执行。"))
   } else {
     elements.push(md("当前项目没有可用的服务端 OpenCode 指令。"))
   }

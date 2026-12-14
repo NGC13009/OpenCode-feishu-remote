@@ -28,7 +28,7 @@ const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { name: "ls" },
   { name: "workspace" },
   { name: "agent" },
-  { name: "model" },
+  { name: "model", aliases: ["models"] },
   { name: "stop" },
   { name: "cancel" },
   { name: "card" },
@@ -474,14 +474,12 @@ export async function handleCommand(hub: Hub, raw: string, _message: IncomingMes
       }
       case "model": {
         if (!arg) {
-          const focus = hub.focusSessionID()
-          const info = focus ? await hub.getSessionInfo(focus) : undefined
-          const model = info?.model
-          await reply(hub, echo, `当前模型：${model ? `${model.providerID}/${model.id}` : "未知"}。用法：/model provider/model`)
+          await hub.sendModels(0, echo)
           return
         }
-        await hub.switchModel(arg)
-        await reply(hub, echo, `已切换到模型 ${arg}。`)
+        const model = await hub.switchModel(arg)
+        const name = model.name && model.name !== model.id ? `（${model.name}）` : ""
+        await reply(hub, echo, `已切换到模型 ${model.providerID}/${model.id}${name}。`)
         return
       }
       case "stop": {

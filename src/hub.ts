@@ -24,6 +24,7 @@ import {
   errorCard,
   helpCard,
   historyCards,
+  modelsCard,
   permissionCard,
   planCard,
   questionCard,
@@ -43,6 +44,14 @@ import {
   type PermissionView,
   type SessionSummary,
 } from "./cards/events"
+import {
+  modelPageCount,
+  orderModels,
+  readRecentModels,
+  resolveModelRef,
+  type ModelRef,
+  type ModelSummary,
+} from "./models"
 import { handleCardAction, toast } from "./bridge/actions"
 import { handleCommand, parseCommand, resolveCommandName } from "./bridge/commands"
 import { commandEchoText, type CommandEcho } from "./bridge/format"
@@ -63,6 +72,7 @@ const SESSION_COUNT_CHUNK = 500
 /** 统计最多翻多少批，避免异常游标导致死循环。 */
 const SESSION_COUNT_MAX_PAGES = 20
 const SESSION_PAGE_CACHE_LIMIT = 64
+const MODEL_PAGE_CACHE_LIMIT = 32
 /** 飞书图片与文件的上限不同：图片 10MB，文件 20MB。 */
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024
 const FILE_MAX_BYTES = 20 * 1024 * 1024
@@ -124,6 +134,13 @@ interface SessionPageData {
   previous?: string
   next?: string
   total: number
+}
+
+/** 模型列表卡片的翻页快照；列表本身来自服务端模型目录，不按页重新请求。 */
+interface ModelPageState {
+  page: number
+  models: ModelSummary[]
+  recent: ModelRef[]
 }
 
 /** 已下载到本地的消息附件；`mime` 只对能被 OpenCode 直接接收的图片设置。 */
@@ -245,6 +262,7 @@ export class Hub {
   private readonly statusListeners = new Set<(snapshot: StatusSnapshot) => void>()
   private lastSessions: SessionSummary[] = []
   private readonly sessionPages = new Map<string, SessionPageState>()
+  private readonly modelPages = new Map<string, ModelPageState>()
   private workspaceCache?: { at: number; directories: string[] }
   private readonly commandCache = new Map<string, { at: number; list: { name: string; description?: string }[] }>()
   /** 模型上下文上限按 location + 模型去重请求；失败结果也缓存，避免每一步都重试。 */
@@ -306,6 +324,7 @@ export class Hub {
       this.interactions.clear()
       this.picker.clear()
       this.modelContextLimits.clear()
+      this.modelPages.clear()
       this.connectNoticePending = false
       void this.reactions.clear()
       for (const entry of this.progress.values()) entry.sending = false
@@ -384,6 +403,7 @@ export class Hub {
     this.lastSessions = []
     this.sessionPages.clear()
     this.modelContextLimits.clear()
+    this.modelPages.clear()
     this.formViews.clear()
     this.permissionViews.clear()
     for (const entry of this.progress.values()) {
@@ -990,7 +1010,7 @@ export class Hub {
           this.updateProgressMeta(data.sessionID, { agent: data.agent })
           break
         case "session.model.selected":
-          this.updateProgressMeta(data.sessionID, { model: data.model ? `${data.model.providerID}/${data.model.id}` : undefined })
+          this.updateSessionModel(data.sessionID, data.model)
           break
         case "session.renamed":
           this.updateProgressMeta(data.sessionID, { title: String(data.title ?? "") })
@@ -1176,6 +1196,18 @@ export class Hub {
     const cached = this.sessions.get(sessionID)
     if (cached) cached.info = { ...cached.info, agent }
     this.updateProgressMeta(sessionID, {})
+  }
+
+  /** 模型切换会同时更新会话缓存，避免 15 秒内用旧值渲染“当前模型”。 */
+  private updateSessionModel(sessionID: string | undefined, model: unknown): void {
+    if (!sessionID) return
+    const value = model as { providerID?: unknown; id?: unknown } | undefined
+    const providerID = typeof value?.providerID === "string" ? value.providerID : ""
+    const id = typeof value?.id === "string" ? value.id : ""
+    if (!providerID || !id) return
+    const cached = this.sessions.get(sessionID)
+    if (cached) cached.info = { ...cached.info, model: { providerID, id } }
+    this.updateProgressMeta(sessionID, { model: `${providerID}/${id}` })
   }
 
   /** 读取模型声明的上下文上限并补进当前过程卡；晚于本轮结束时不再新建卡片。 */
@@ -2673,14 +2705,138 @@ export class Hub {
     this.updateSessionAgent(sessionID, agent)
   }
 
-  async switchModel(model: string): Promise<void> {
+  /** 读取当前焦点会话（没有焦点时用当前工作区）可用的模型目录，并合并 TUI 的最近使用顺序。 */
+  private async modelCatalog(): Promise<{ models: ModelSummary[]; recent: ModelRef[] }> {
+    let directory: string | undefined
+    try {
+      directory = (await this.focusDirectory()) ?? this.currentWorkspace()
+    } catch (error) {
+      logWarn("读取焦点会话目录失败，模型列表回落到当前工作区", errorMessage(error))
+      directory = this.currentWorkspace()
+    }
+    directory ??= this.primaryCtx()?.location?.directory
+    const ctx = this.ctxForDirectory(directory)
+    if (!ctx || typeof ctx.model?.list !== "function") throw new Error("飞书插件尚未加载，无法读取模型列表")
+    const result = await ctx.model.list(directory ? { location: { directory } } : undefined)
+    const models: ModelSummary[] = (result.data ?? [])
+      .filter((item) => item.status !== "deprecated" && item.enabled !== false)
+      .map((item) => ({
+        providerID: item.providerID,
+        id: item.id,
+        name: item.name || item.id,
+        context: item.limit?.context,
+      }))
+    return { models, recent: readRecentModels() }
+  }
+
+  private async currentModelRef(): Promise<ModelRef | undefined> {
+    const sessionID = this.state.focusSessionID
+    if (!sessionID) return undefined
+    try {
+      const info = await this.getSessionInfo(sessionID)
+      if (!info?.model) return undefined
+      return { providerID: info.model.providerID, id: info.model.id }
+    } catch (error) {
+      logWarn("读取当前模型失败", errorMessage(error))
+      return undefined
+    }
+  }
+
+  private rememberModelPage(messageID: string, state: ModelPageState): void {
+    this.modelPages.delete(messageID)
+    this.modelPages.set(messageID, state)
+    if (this.modelPages.size > MODEL_PAGE_CACHE_LIMIT) {
+      const oldest = this.modelPages.keys().next().value
+      if (oldest) this.modelPages.delete(oldest)
+    }
+  }
+
+  private async renderModelsPage(messageID: string, state: ModelPageState): Promise<boolean> {
+    const current = await this.currentModelRef()
+    const updated = await this.updateCard(
+      messageID,
+      modelsCard({ models: state.models, current, recent: state.recent, page: state.page }),
+    )
+    if (!updated) return false
+    if (updated !== messageID) this.modelPages.delete(messageID)
+    this.rememberModelPage(updated, state)
+    return true
+  }
+
+  /** 发送模型列表卡片；最近使用优先，其余保持服务端目录顺序。 */
+  async sendModels(page = 0, command?: CommandEcho): Promise<void> {
+    let catalog: { models: ModelSummary[]; recent: ModelRef[] }
+    try {
+      catalog = await this.modelCatalog()
+    } catch (error) {
+      const message = `读取模型列表失败：${errorMessage(error)}`
+      await this.sendText(command ? `${commandEchoText(command)}\n\n${message}` : message)
+      return
+    }
+    const models = orderModels(catalog.models, catalog.recent)
+    const target = Math.min(Math.max(0, Math.floor(page)), modelPageCount(models.length) - 1)
+    const current = await this.currentModelRef()
+    const messageID = await this.sendCard(
+      modelsCard({ models, current, recent: catalog.recent, page: target, command }),
+    )
+    if (messageID) this.rememberModelPage(messageID, { page: target, models, recent: catalog.recent })
+  }
+
+  /** 翻页只 patch 原卡片，不重新请求模型目录。 */
+  async turnModelPage(messageID: string, direction: "prev" | "next"): Promise<{ ok: boolean; message?: string }> {
+    if (!this.client || !this.state.enabled) return { ok: false, message: "飞书远程已关闭" }
+    const state = this.modelPages.get(messageID)
+    if (!state) return { ok: false, message: "翻页信息已过期，请重新发送 /models" }
+    const totalPages = modelPageCount(state.models.length)
+    const page = direction === "next" ? state.page + 1 : state.page - 1
+    if (page < 0) return { ok: false, message: "已经是第一页" }
+    if (page >= totalPages) return { ok: false, message: "已经是最后一页" }
+    const next = { ...state, page }
+    if (!(await this.renderModelsPage(messageID, next))) return { ok: false, message: "更新模型列表失败" }
+    return { ok: true }
+  }
+
+  /** 焦点变化后原地刷新模型列表的“已选择”状态；不是模型卡片时返回 false。 */
+  async refreshModelsCard(messageID: string): Promise<boolean> {
+    const state = this.modelPages.get(messageID)
+    if (!state) return false
+    return this.renderModelsPage(messageID, state)
+  }
+
+  private unavailableModelMessage(ref: string, candidates: string[]): string {
+    const shown = candidates.slice(0, 10)
+    const more = candidates.length > shown.length ? ` 等 ${candidates.length} 个` : ""
+    return `模型「${ref}」匹配多个：${shown.join("、")}${more}。请使用 /models 中的序号或完整 provider/model。`
+  }
+
+  private async applyModel(sessionID: string, model: ModelRef): Promise<void> {
+    const ctx = this.requireCtxForSession(sessionID)
+    await ctx.session.switchModel({ sessionID, model: { providerID: model.providerID, id: model.id } })
+    this.updateSessionModel(sessionID, model)
+    void this.applyModelContextLimit(sessionID, model)
+  }
+
+  /** 卡片按钮使用精确的 provider/id，不再做名称解析。 */
+  async switchModelByKey(providerID: string, modelID: string, messageID?: string): Promise<void> {
     const sessionID = this.state.focusSessionID
     if (!sessionID) throw new Error("当前没有焦点会话")
-    const [providerID, id] = model.includes("/") ? model.split("/", 2) : [undefined, model]
-    if (!providerID || !id) throw new Error("模型格式应为 provider/model")
-    const ctx = this.requireCtxForSession(sessionID)
-    await ctx.session.switchModel({ sessionID, model: { providerID, id } })
-    this.updateProgressMeta(sessionID, {})
+    await this.applyModel(sessionID, { providerID, id: modelID })
+    if (messageID) await this.refreshModelsCard(messageID)
+  }
+
+  /**
+   * 按列表序号、完整 provider/id、模型 ID 或名称切换模型。
+   * 模型 ID 本身可能包含 `/`，因此先对完整目录做匹配，再决定 provider 与 id。
+   */
+  async switchModel(ref: string): Promise<ModelSummary> {
+    const sessionID = this.state.focusSessionID
+    if (!sessionID) throw new Error("当前没有焦点会话")
+    const { models, recent } = await this.modelCatalog()
+    const resolution = resolveModelRef(ref, orderModels(models, recent))
+    if (resolution.status === "none") throw new Error(`找不到模型：${ref}。发送 /models 查看可用模型。`)
+    if (resolution.status === "ambiguous") throw new Error(this.unavailableModelMessage(ref, resolution.candidates))
+    await this.applyModel(sessionID, resolution.model)
+    return resolution.model
   }
 
   async interrupt(): Promise<void> {

@@ -64,7 +64,7 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 }
 ```
 
-`false` 表示永不卸载；也可以给一个更长的时长（如 `"8 hours"`）折中。代价是各目录的服务与 MCP 连接常驻，不会释放内存。改动需重启 OpenCode 服务后生效。
+`false` 表示永不卸载；也可以给一个更长的时长（如 `"8 hours"`）折中。代价是各目录的服务与 MCP 连接常驻、不会释放内存，量级见[常驻 location 的内存开销](#常驻-location-的内存开销)。改动需重启 OpenCode 服务后生效。
 
 ### 配置凭据
 
@@ -194,6 +194,29 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 2. 飞书里给机器人发一条消息，应收到回复并进入当前焦点会话。
 3. 本地发起一轮对话，飞书里应先出现一张持续更新的过程卡，结束后收到绿色结果卡。
 
+### 常驻 location 的内存开销
+
+关掉目录闲置回收后，内存开销几乎只跟**工作区（location）数量**走，与会话数量基本无关：一个 location 是一个目录的服务实例，包含插件实例、MCP 子进程、文件监听器，以及被真正触发过的 LSP。同一目录下的多个会话共享这一份开销，每个会话在插件里只是一个几百字节的条目，30 个会话/天积累一个月也还是在 MB 量级。
+
+单个 location 的增量按三档估算（不含共享的 300 MB 左右服务基线）：
+
+- 轻档 80–150 MB：没有 MCP 或只有一个轻量 MCP、小仓库、没碰过 LSP。
+- 中档 250–450 MB：常见配置，几个轻量 MCP，偶尔带 LSP。
+- 重档 0.8–1.5 GB：真的起过浏览器，或大型 monorepo 让 tsserver 常驻。
+
+| 工作区数 | 轻档 | 中档 | 重档 |
+| :--- | :--- | :--- | :--- |
+| 1 | 0.4–0.5 GB | 0.6–0.8 GB | 1.1–1.8 GB |
+| 10 | 1.1–1.8 GB | 2.8–4.8 GB | 8.3–15 GB |
+| 20 | 1.9–3.3 GB | 5.3–9.3 GB | 16–30 GB |
+| 50 | 4.3–7.8 GB | 12.8–23 GB | 40–75 GB |
+
+参考实测：一台机器上 `opencode.exe serve` 走 434 MB，加上 9 个 MCP 子进程（每个 33–37 MB）合计约 750 MB，承载了 2–3 个工作区，落在中档偏轻的位置。
+
+实际值通常低于中档：LSP 只在打开过对应语言的文件后才启动；通过 `/ls`、`/cd` 浏览过但没跑过会话的目录只有服务上下文与监听器，约 60–120 MB；MCP 子进程同样是该目录第一次真正开始工作时才拉起。反过来，任务管理器里的 RSS 会因为空闲目录被换出而偏小，看起来省内存不等于不卡。另外每个 TUI 前端窗口还会单独占 200–300 MB，与 location 数无关。
+
+实践阈值：16 GB 机器中档别超过 10–15 个工作区，32 GB 机器 40–50 个（重档 10–15 个）。超过之后，与其保留 `false`，不如定期 `opencode service restart`，或改用 `"8 hours"` 之类的长超时，让回收自然收敛到当天的活跃集合。
+
 ### 连接状态与处理表情
 
 - 长连接建立后会发**一条富文本消息**（`post`）：既包含“已连接”提示，也列出当前焦点会话与工作区路径，值用行内代码渲染；关闭桥接前会发一条“已关闭”富文本消息，之后再发消息不会有任何响应。这两条消息都可以在行为配置的 `notifications.connect` / `notifications.disconnect` 里关掉。
@@ -218,7 +241,7 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 | 8 | `/workspace [序号\|路径]` | 查看工作区；带参数时进入该目录的确认卡片 |
 | 9 | `/workspace add <绝对路径>` | 添加工作区 |
 | 10 | `/agent [plan\|build]` | 查看或切换 agent |
-| 11 | `/model [provider/model]` | 查看或切换模型 |
+| 11 | `/model` `/models` `[provider/model\|序号]` | 列出可用模型卡片；带参数时按名称、`provider/model` 或序号切换 |
 | 12 | `/stop` | 中断执行：停止所有生成与工具调用，等价于 TUI 中连按两次 Esc，停掉当前会话的所有操作 |
 | 13 | `/cancel` | 出现权限批准请求或提问时使用：取消 AI 的这个请求，并让它尝试继续处理 |
 | 14 | `/compact` | 压缩上下文 |
@@ -232,9 +255,11 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 
 指令名大小写不敏感，并支持唯一前缀补全：`/stat` 等价于 `/status`，`/rev` 会匹配当前项目的 `review` 指令。前缀同时匹配多条指令时（例如 `/s`）不会执行，而是列出全部候选并要求补全。每条指令的结果都会在开头回显实际执行的指令；经前缀补全时还会显示原始输入，例如 `已执行 /status（由 /stat 匹配）`。
 
+`/model` 与 `/models` 不带参数时发送「🤖 模型列表」卡片：最近使用过的模型排在最前（图标 🕘），顺序读取 TUI 的 `~/.local/state/opencode/model.json`；其后是当前项目可用的其余模型，每页最多 10 个，上一页/下一页在原卡片上刷新，当前模型显示为「✅ 已选择」。点击「切换到」直接按 `provider/id` 切换焦点会话的模型。带参数时依次尝试列表序号、完整 `provider/model`、模型 ID 与显示名，模型 ID 自身含 `/`（如 OpenRouter）也能正确匹配；短名称命中多个模型时只列出候选项，不会猜测。
+
 `/ls` 的目录导航、工作区确认与会话列表的翻页都在原卡片上刷新，不会每翻一次就发一条新消息。选择工作区分两步：先在目录浏览器里点「下一步：确认此目录」，确认卡片会列出该目录已有的会话；再选择「新建会话并打开」或打开其中一个已有会话。从 `/workspace` 列表点「切换到」时，列表卡片会原地变成确认卡片，不会额外多出一条消息。两步之前都不会在 OpenCode 里切换工作区或新建会话，因此浏览再多目录也不会留下空会话。
 
-工作区只来自用户确认后的选择（`/workspace`、`/cd`、`/ls`）或最近一次切换的焦点会话。尚未设置工作区时，`/new`、`/sessions` 与相对路径的 `/cd` 会提示先选择工作区（`/sessions all` 例外，它直接列全部项目），不会擅自使用插件首个加载目录；`/ls`、`/cd <绝对路径>` 可以正常浏览，浏览起点默认取插件所在目录，但未确认前不写入状态。切换焦点会话时，工作区会同步到该会话所在目录；切换成功后（`/use`、`/new`、会话卡片上的切换按钮，或工作区确认卡片打开会话/新建会话）会补发一张「ℹ️ 状态」卡，显示当前的焦点会话与工作区，便于确认切换已经生效。工作区选择完成后，原选择卡片会直接冻结为工作区列表：当前工作区标为「✅ 已选择」，其余按钮置灰，并在末尾说明可以直接开始对话；不再额外发送「工作区已就绪」卡片。
+工作区只来自用户确认后的选择（`/workspace`、`/cd`、`/ls`）或最近一次切换的焦点会话。尚未设置工作区时，`/new`、`/sessions` 与相对路径的 `/cd` 会提示先选择工作区（`/sessions all` 例外，它直接列全部项目），不会擅自使用插件首个加载目录；`/ls`、`/cd <绝对路径>` 可以正常浏览，浏览起点默认取插件所在目录，但未确认前不写入状态。切换焦点会话时，工作区会同步到该会话所在目录；切换成功后（`/use`、`/new`、会话卡片上的切换按钮，或工作区确认卡片打开会话/新建会话）会补发一张「ℹ️ 状态」卡，显示当前的焦点会话与工作区，便于确认切换已经生效。工作区选择完成后，原选择卡片会直接冻结为工作区列表：当前工作区标为「✅ 已选择」，其余按钮置灰，并在末尾说明可以直接开始对话；列表中当前工作区在任何时候都是置灰不可点击的「✅ 已选择」，与会话、模型列表一致；不再额外发送「工作区已就绪」卡片。
 
 选择工作区期间（从 `/ls`、`/cd` 或工作区卡片打开确认卡片开始），目标工作区尚未确定，除了选择卡片上的按钮和 `/cancel` 之外，普通消息、附件与其他指令都会被拒绝并提示；选择卡片 10 分钟无操作会自动退出并说明没有做任何改动。
 
@@ -258,7 +283,7 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 /oc review --staged
 ```
 
-`/help` 会列出当前项目实际可用的服务端指令。只存在于 TUI 的界面指令（如 `/models`、`/themes`、`/editor`）没有服务端接口，无法从飞书执行。
+`/help` 会列出当前项目实际可用的服务端指令。只存在于 TUI 的界面指令（如 `/themes`、`/editor`）没有服务端接口，无法从飞书执行；模型列表已由飞书侧的 `/model`、`/models` 提供。
 
 OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/rev --staged` 会执行 `/review --staged`；与飞书指令或彼此之间出现多个候选时只列出候选，不会猜测执行。
 
@@ -287,10 +312,11 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 | 15 | 工作区确认 | `📂 确认工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/cd`、`/workspace <路径>`、目录浏览器点「下一步」、工作区列表点「切换到」（原地替换列表卡片） |
 | 16 | 选择结束 | `📂 已取消选择` / `📂 选择已超时` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 取消或超时；成功时不发新卡片，原选择卡片直接冻结 |
 | 17 | 需要重新选择 | `⚠️ 需要重新选择` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | 工作区/会话类操作失败、焦点会话不存在或被归档/删除 |
-| 18 | 工作区 | `📁 工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/workspace`、`/workspace add`；当前项显示「✅ 已选择」，切换完成后整卡冻结并补一行结果说明 |
-| 19 | 状态 | `ℹ️ 状态` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/status`；切换会话或工作区后补发同一张状态卡 |
-| 20 | 指令 | `❓ 指令` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/help`、`/commands` |
-| 21 | 历史 | `🎯 焦点会话 · 📜 历史 1/2 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/history`；按轮次列出用户输入与 AI 文本输出，超长时拆成多张，标题与底部都标页码 |
+| 18 | 工作区 | `📁 工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/workspace`、`/workspace add`；当前项显示置灰不可点击的「✅ 已选择」，切换完成后整卡冻结并补一行结果说明 |
+| 19 | 模型列表 | `🤖 模型列表` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/model`、`/models`；最近使用（🕘）排在最前，当前模型显示置灰的「✅ 已选择」，翻页原地刷新 |
+| 20 | 状态 | `ℹ️ 状态` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/status`；切换会话或工作区后补发同一张状态卡 |
+| 21 | 指令 | `❓ 指令` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/help`、`/commands` |
+| 22 | 历史 | `🎯 焦点会话 · 📜 历史 1/2 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/history`；按轮次列出用户输入与 AI 文本输出，超长时拆成多张，标题与底部都标页码 |
 
 上表最后几个管理类卡片不对应单个会话，因此不套用会话标题格式，也不需要会话归属信息。过程卡刻意不按状态换色：所有状态都是灰色，只在标题的状态段用 `⏳`/`🟢`/`🔴`/`⚪` 区分进行中与结果，避免聊天列表被大量彩色卡片占据。其余卡片只在需要关注时使用颜色。切换会话或工作区后补发的状态卡与 `/status` 完全相同（含活跃统计）；活跃统计需要翻页读取全部会话，因此回执异步发送，不占用卡片回调的应答时间。
 

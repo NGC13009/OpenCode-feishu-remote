@@ -29,6 +29,8 @@ interface Calls {
   browsed: number
   sessionsSent: number
   pages: { messageID: string; direction: string }[]
+  modelPages: { messageID: string; direction: string }[]
+  modelSwitches: { providerID: string; modelID: string; messageID?: string }[]
   agents: string[]
   helps: number
   texts: string[]
@@ -60,6 +62,8 @@ function fakeHub() {
     browsed: 0,
     sessionsSent: 0,
     pages: [],
+    modelPages: [],
+    modelSwitches: [],
     agents: [],
     helps: 0,
     texts: [],
@@ -158,6 +162,13 @@ function fakeHub() {
     turnSessionPage: async (messageID: string, direction: string) => {
       calls.pages.push({ messageID, direction })
       return { ok: true }
+    },
+    turnModelPage: async (messageID: string, direction: string) => {
+      calls.modelPages.push({ messageID, direction })
+      return { ok: true }
+    },
+    switchModelByKey: async (providerID: string, modelID: string, messageID?: string) => {
+      calls.modelSwitches.push({ providerID, modelID, messageID })
     },
     switchAgent: async (agent: string) => {
       calls.agents.push(agent)
@@ -429,6 +440,47 @@ describe("卡片回调路由", () => {
     await handleCardAction(hub, action({ a: ACTION.sessionPage, d: "next" }))
     await settle()
     expect(calls.texts).toEqual(["翻页信息已过期，请重新发送 /sessions"])
+  })
+
+  test("模型翻页在回调应答后 patch 原卡片", async () => {
+    const { hub, calls } = fakeHub()
+    const result = await handleCardAction(hub, action({ a: ACTION.modelPage, d: "next" }))
+    expect(result.toast).toEqual({ type: "info", content: "正在翻页…" })
+    expect(calls.modelPages).toHaveLength(0)
+    await settle()
+    expect(calls.modelPages).toEqual([{ messageID: "om_1", direction: "next" }])
+  })
+
+  test("模型切换按钮使用精确的 provider/id，并带上卡片消息", async () => {
+    const { hub, calls } = fakeHub()
+    const result = await handleCardAction(
+      hub,
+      action({ a: ACTION.model, p: "openrouter", m: "anthropic/claude-sonnet-4" }),
+    )
+    expect(result.toast).toEqual({ type: "info", content: "正在切换模型…" })
+    expect(calls.modelSwitches).toHaveLength(0)
+    await settle()
+    expect(calls.modelSwitches).toEqual([
+      { providerID: "openrouter", modelID: "anthropic/claude-sonnet-4", messageID: "om_1" },
+    ])
+  })
+
+  test("切换模型失败时用文本说明原因", async () => {
+    const { hub, raw, calls } = fakeHub()
+    raw.switchModelByKey = async () => {
+      throw new Error("模型不可用")
+    }
+    const result = await handleCardAction(hub, action({ a: ACTION.model, p: "lbz", m: "gone" }))
+    expect(result.toast).toEqual({ type: "info", content: "正在切换模型…" })
+    await settle()
+    expect(calls.texts).toEqual(["切换模型失败：模型不可用"])
+  })
+
+  test("模型按钮缺少 provider 或 id 时拒绝", async () => {
+    const { hub, calls } = fakeHub()
+    const result = await handleCardAction(hub, action({ a: ACTION.model, p: "lbz" }))
+    expect(result.toast).toEqual({ type: "error", content: "缺少模型" })
+    expect(calls.modelSwitches).toHaveLength(0)
   })
 
   test("切换 agent 时缺少名称报错", async () => {

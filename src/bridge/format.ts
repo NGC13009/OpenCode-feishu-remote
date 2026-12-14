@@ -64,11 +64,10 @@ export function formatTokens(tokens: number): string {
   return String(Math.round(tokens))
 }
 
-/** 上下文长度的统一展示规则：不足 4k 用原始值，否则以 k 为单位保留两位小数。 */
+/** 上下文长度的统一展示规则：始终展示原始 token 数并按千位加逗号分隔，不做 k/M 换算。 */
 export function formatContextSize(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return "0"
-  if (tokens < 4000) return String(Math.round(tokens))
-  return `${(tokens / 1000).toFixed(2)}k`
+  return String(Math.round(tokens)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")
 }
 
 /** 生成阶段的平均速率，单位 token/s。 */

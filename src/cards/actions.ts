@@ -23,6 +23,8 @@ export const ACTION = {
   recoverWorkspaces: "rl",
   recoverSessions: "rs",
   sessionPage: "sp",
+  model: "model",
+  modelPage: "mp",
   agent: "agent",
   help: "help",
   cancel: "cancel",

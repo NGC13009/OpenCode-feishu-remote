@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
+### 新增
+
+- 模型列表卡片：`/model` 与 `/models` 不带参数时列出可用模型，最近使用（读取 TUI 的模型偏好）优先，支持原地翻页与「切换到」按钮；带参数时按序号、完整 `provider/model`、模型 ID 或显示名切换。
+
+### 变更
+
+- 工作区列表中的当前工作区改为置灰的「✅ 已选择」按钮，与会话、模型列表保持一致，不再可点击。
+
 ## [1.0.0] - 2026-12-14
 
 首个正式发布版本：通过飞书长连接把 OpenCode V2 的能力延伸到手机与桌面飞书客户端，与本地 TUI 共用同一个 server 与会话。
@@ -29,5 +39,6 @@
 - 面向 OpenCode V2，开发基线为 `v2.5.1`。
 - 镜像不按工作区过滤：本地与其他项目的操作同样会推送到飞书，工作区只决定新建会话与 `/sessions` 列表范围。
 
-[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/NGC13009/OpenCode-feishu-remote/releases/tag/v1.0.0
