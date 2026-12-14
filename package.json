@@ -1,0 +1,40 @@
+{
+  "name": "opencode-feishu-remote",
+  "version": "0.1.0",
+  "description": "OpenCode 飞书远程插件：把 TUI 的能力延伸到飞书",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
+    "./tui": "./src/tui.tsx"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "feishu",
+    "lark",
+    "飞书"
+  ],
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "^1.77.0",
+    "@opencode/plugin": "^2.5.1"
+  },
+  "devDependencies": {
+    "@opencode/theme": "2.5.1",
+    "@opentui/core": "^0.9.13",
+    "@opentui/solid": "^0.9.13",
+    "@types/bun": "^1.4.0",
+    "@types/node": "^24.0.0",
+    "solid-js": "^1.9.17",
+    "typescript": "^5.9.0"
+  }
+}
