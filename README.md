@@ -35,6 +35,7 @@
 ### 环境要求
 
 - OpenCode V2（开发基线 `v2.5.1`，建议至少使用大于这个版本的OpenCode），启动OpenCode service即可，当然，打开TUI的话，两边状态也是同步的。（可以随时在TUI或者飞书中来回切换工作，特别适合需要随时去健身，或者出去买个奶茶之类的场景）
+- 建议关闭 OpenCode 的目录闲置回收（`experimental.location_idle_timeout`），否则闲置超过 60 分钟后插件会被卸载、飞书失联，详见[保持远程可用](#保持远程可用)。
 - 一个企业自建飞书应用，已开启机器人能力并且配置相关权限。（参考[飞书开放平台的相关说明](https://open.feishu.cn/document/client-docs/bot-v3/how-to-use-bot-in-feishu?lang=zh-CN)）
 - 一个能运行飞书APP的设备。
 - 良好的互联网环境。
@@ -48,6 +49,22 @@ opencode plugin add opencode-feishu-remote
 ```
 
 本地开发时也可以直接把目录写进 `opencode.jsonc`。
+
+### 保持远程可用
+
+OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它的服务。插件的飞书长连接就挂在这些服务里：最后一个目录被卸载时插件会一并卸载、长连接关闭，之后从飞书发消息不会有任何反应，而且飞书侧无法把它唤醒，只能回到本机重新打开 TUI 或执行一次 OpenCode 命令。
+
+需要「随时从飞书连上」时，在 `~/.config/opencode/opencode.jsonc` 里关闭这项回收：
+
+```jsonc
+{
+  "experimental": {
+    "location_idle_timeout": false
+  }
+}
+```
+
+`false` 表示永不卸载；也可以给一个更长的时长（如 `"8 hours"`）折中。代价是各目录的服务与 MCP 连接常驻，不会释放内存。改动需重启 OpenCode 服务后生效。
 
 ### 配置凭据
 
@@ -353,6 +370,8 @@ OpenCode 热重载插件时不会重新加载被缓存的间接依赖。开发�
 ### 飞书发消息没反应
 
 依次检查：TUI 侧栏的开关是否打开、连接是否正常、发送者是否就是配置的接收者、应用是否已发布且机器人在可用范围内。
+
+如果是在长时间没使用之后才没反应，多半是目录闲置被 OpenCode 卸载、插件随之断开：插件日志里会有 `插件已卸载，飞书连接已关闭`，`opencode.log` 里对应有 `location services evicted`。见[保持远程可用](#保持远程可用)。
 
 ### 关闭桥接后飞书仍然有响应
 
