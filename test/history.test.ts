@@ -76,7 +76,7 @@ describe("历史卡片", () => {
     cards.forEach((card, index) => {
       expect(cardText(card)).toContain(`历史 ${index + 1}/${cards.length}`)
       expect(cardText(card)).toContain(`第 ${index + 1} / ${cards.length} 页`)
-      expect(cardText(card)).toContain("💬 会话：修复登录")
+      expect(cardText(card)).toContain("🎯 会话：修复登录")
       expect(cardText(card)).toContain("📂 工作区：`E:/workspace`")
     })
   })

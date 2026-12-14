@@ -1592,7 +1592,7 @@ export class Hub {
       const elements: Record<string, unknown>[] = [
         { tag: "markdown", content: `**${label}**（可能来自本地 TUI 或其他客户端）` },
       ]
-      const footer = sessionFooter({ sessionTitle, directory })
+      const footer = sessionFooter({ sessionTitle, directory, isFocus })
       if (footer) elements.push(footer)
       if (!isFocus && sessionID) elements.push(focusButton(sessionID, sessionTitle))
       card = buildCard({

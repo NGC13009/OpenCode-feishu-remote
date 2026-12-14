@@ -170,9 +170,11 @@ describe("过程卡", () => {
     expect(items[footerIndex + 1]?.tag).toBe("button")
   })
 
-  test("焦点会话的过程卡不提供切换按钮", () => {
+  test("焦点会话的过程卡用靶子图标标注归属且不提供切换按钮", () => {
     const card = new ProgressCard("ses_1", { title: "当前会话", isFocus: true })
-    expect(JSON.stringify(elements(card.render(DEFAULT_CONFIG)))).not.toContain("切换到")
+    const text = JSON.stringify(elements(card.render(DEFAULT_CONFIG)))
+    expect(text).not.toContain("切换到")
+    expect(text).toContain("🎯 会话：当前会话")
   })
 
   test("每条工具都带状态图标与身份图标", () => {

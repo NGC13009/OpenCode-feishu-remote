@@ -247,7 +247,7 @@ export function permissionCard(input: PermissionView, settled?: string): Record<
       button("🚫 取消待处理", { a: ACTION.cancel }),
     )
   }
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
@@ -329,7 +329,7 @@ export function questionCard(view: FormView, settled?: string): Record<string, u
     answerButton("提交回答", { a: ACTION.formSubmit, f: view.formID }, "primary"),
     answerButton("🚫 取消提问", { a: ACTION.cancel }),
   )
-  const footer = sessionFooter({ sessionTitle: view.sessionTitle, directory: view.directory })
+  const footer = sessionFooter({ sessionTitle: view.sessionTitle, directory: view.directory, isFocus: view.isFocus })
   if (footer) elements.push(footer)
   if (!view.isFocus) elements.push(focusButton(view.sessionID, view.sessionTitle))
   return buildCard({
@@ -358,7 +358,7 @@ export function resultCard(input: {
   if (limited.omitted > 0) elements.push(md(`…（已省略 ${limited.omitted} 字，完整内容请在本地查看）`))
 
   elements.push(md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`))
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
 
@@ -389,7 +389,7 @@ export function resultCards(input: {
     const last = index === chunks.length - 1
     const elements: CardElement[] = [md(chunk), md(`*第 ${index + 1} / ${chunks.length} 部分*`)]
     if (last) elements.push(md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`))
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return buildCard({
@@ -424,7 +424,7 @@ export function assistantContextCards(input: {
   return chunks.map((chunk, index) => {
     const elements: CardElement[] = [md(chunk)]
     if (chunks.length > 1) elements.push(md(`*第 ${index + 1} / ${chunks.length} 部分*`))
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return buildCard({
@@ -447,7 +447,7 @@ export function errorCard(input: {
   directory?: string
 }): Record<string, unknown> {
   const elements: CardElement[] = [md(input.message)]
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
@@ -467,7 +467,7 @@ export function cancelledCard(input: {
   const elements: CardElement[] = [
     md(input.reason === "user" ? "本轮执行已经被手动中断。" : `执行被中断：${input.reason}`),
   ]
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
@@ -492,7 +492,7 @@ export function planCard(input: {
     md(limited.text),
     md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`),
   ]
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
@@ -516,7 +516,7 @@ export function userMessageCard(input: {
   if (input.files.length > 0) {
     elements.push(md(input.files.map((file) => `- \`${file}\``).join("\n")))
   }
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
@@ -546,7 +546,7 @@ export function historyCards(input: {
   const total = input.turns.length
   if (total === 0) {
     const elements: CardElement[] = [...commandEchoElements(input.command), md("当前会话还没有历史记录。")]
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return [
@@ -565,7 +565,7 @@ export function historyCards(input: {
       md(page),
       md(`*第 ${index + 1} / ${pages.length} 页 · 共 ${total} 轮*`),
     ]
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory })
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return buildCard({

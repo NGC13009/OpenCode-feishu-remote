@@ -276,7 +276,7 @@ describe("交互卡片", () => {
     expect((cards[2]?.header as any).title.content).toContain("修复登录")
     for (const card of cards) {
       const footer = bodyElements(card).find((element) => JSON.stringify(element).includes("📂 工作区："))
-      expect(JSON.stringify(footer)).toContain("💬 会话：修复登录")
+      expect(JSON.stringify(footer)).toContain("🎯 会话：修复登录")
       expect(JSON.stringify(footer)).toContain("E:/repo")
     }
   })
@@ -348,7 +348,7 @@ describe("交互卡片", () => {
       expect((item.card.header as any).title.content).toBe(item.title)
       const footer = bodyElements(item.card).find((element) => JSON.stringify(element).includes("📂 工作区："))
       const text = JSON.stringify(footer)
-      expect(text).toContain("💬 会话：当前会话")
+      expect(text).toContain("🎯 会话：当前会话")
       expect(text).toContain(directory)
       expect(text).toContain('"text_size":"notation"')
     }
@@ -856,7 +856,7 @@ describe("结果与用户消息卡片", () => {
     // 每一张分片都要能认出所属会话与工作区，而不只是最后一张。
     for (const card of cards) {
       const footer = bodyElements(card).find((element) => JSON.stringify(element).includes("📂 工作区："))
-      expect(JSON.stringify(footer)).toContain("💬 会话：修复登录")
+      expect(JSON.stringify(footer)).toContain("🎯 会话：修复登录")
       expect(JSON.stringify(footer)).toContain("E:/repo")
     }
   })

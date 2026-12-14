@@ -160,9 +160,14 @@ export function md(content: string): CardElement {
   return { tag: "markdown", content }
 }
 
+/** 焦点会话统一用靶子图标，其余会话用对话气泡；标题与底部归属行必须一致。 */
+export function sessionScopeIcon(isFocus: boolean): string {
+  return isFocus ? "🎯" : "💬"
+}
+
 /** 会话卡片标题固定为“会话范围 · 状态 · 会话标题”，方便在聊天列表里快速定位。 */
 export function sessionCardTitle(input: { isFocus: boolean; status: string; sessionTitle: string }): string {
-  const scope = input.isFocus ? "🎯 焦点会话" : "💬 其他会话"
+  const scope = `${sessionScopeIcon(input.isFocus)} ${input.isFocus ? "焦点会话" : "其他会话"}`
   return `${scope} · ${input.status} · ${input.sessionTitle}`
 }
 
@@ -177,13 +182,14 @@ function inlineCode(text: string): string {
 /**
  * 会话卡片底部的归属信息：会话标题 + 工作区路径。
  * 用 12px 灰色小字和行内代码，比代码块省纵向空间；长路径仍完整展示，也不影响复制。
+ * 会话前缀图标跟随焦点状态，与标题里的会话范围保持一致。
  */
-export function sessionFooter(input: { sessionTitle?: string; directory?: string }): CardElement | undefined {
+export function sessionFooter(input: { sessionTitle?: string; directory?: string; isFocus?: boolean }): CardElement | undefined {
   const title = input.sessionTitle ? oneLine(input.sessionTitle, 120) : ""
   const directory = input.directory?.trim()
   if (!title && !directory) return undefined
   const lines: string[] = []
-  if (title) lines.push(`💬 会话：${title}`)
+  if (title) lines.push(`${sessionScopeIcon(input.isFocus === true)} 会话：${title}`)
   if (directory) lines.push(`📂 工作区：${inlineCode(directory)}`)
   return {
     tag: "div",

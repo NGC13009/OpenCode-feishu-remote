@@ -324,7 +324,11 @@ export class ProgressCard {
     if (noteParts.some((item) => item.length > 0)) {
       elements.push(md(`*${noteParts.filter((item) => item.length > 0).join(" · ")}*`))
     }
-    const footer = sessionFooter({ sessionTitle: this.meta.title, directory: this.meta.directory })
+    const footer = sessionFooter({
+      sessionTitle: this.meta.title,
+      directory: this.meta.directory,
+      isFocus: this.meta.isFocus,
+    })
     if (footer) {
       if (elements.length > 0) elements.push(hr())
       elements.push(footer)
