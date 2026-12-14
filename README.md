@@ -1,21 +1,38 @@
-# opencode-feishu-remote
+# opencode-feishu-remote：使用飞书操作本地Open Code实现远程加班
 
-把 OpenCode V2 的能力延伸到飞书：手机上的飞书机器人就是 OpenCode 的另一个客户端。它和本地 TUI 共用同一个 server、同一批会话，可以查看执行过程、批准权限、回答问题、切换会话与工作区、收发文件。
+把 OpenCode V2 的能力延伸到飞书：使用任意手机或者电脑上的飞书作为 OpenCode 的另一个客户端。
 
-- 飞书长连接（WebSocket）接入，不需要公网地址或内网穿透。
-- 过程信息收敛到一张动态卡片里静默更新，结果单独发一条卡片，避免通知轰炸。
-- 结果发出后，过程卡会移除重复的回答正文，只保留思考与工具摘要。
-- 权限与提问卡片会带上 AI 此前的正文（不含思考）；正文过长时单独成卡，过程卡同步移除已投影的内容。
-- 单用户设计：只应答配置的那个飞书账号。
+它和本地 TUI 共用同一个 server、同一批会话，可以查看执行过程、批准权限、回答问题、切换会话与工作区、收发文件等。尽可能使用动态卡片，以减少大多数不必要的提示消息通知，同时保留所有真正需要值得用户注意到的提示信息，保证不会遗漏重要内容。
 
-完整的需求语义与架构说明见 [任务书.md](./任务书.md)；手工验收步骤见 [人工测试说明书.md](./人工测试说明书.md)。
+该插件为了易用性，做出了很多专用的设计（不是单纯的许愿生成的 ai slop！作者自己就在高强度使用）。
+
+![title](docs/pic/title.webp)
+
+> [!IMPORTANT]
+> 插件适合一个用户使用一个专属飞书机器人/智能体，操作单台设备上的 OpenCode service。
+> 不建议适用于多个人操作同一个 OpenCode，或者一个人操作多个 OpenCode。设计中没有考虑这类情况。强行使用会发生未预期行为。
+
+## 📋 功能特性
+
+- 🔌 飞书长连接（WebSocket）接入，不需要公网地址或内网穿透。🤖 只需要创建一个智能体，然后安装插件，将它接入进来，就可以开始使用了。
+- 🗂️ 过程信息收敛到一张动态卡片里静默更新，结果单独发一条卡片，避免通知轰炸。
+- 🔔 同时询问、权限批准、完成或计划完成等信息会单独发送一条卡片，给出通知。
+- 🧹 结果发出后，过程卡会移除重复的回答正文，只保留思考与工具摘要。
+- 🔐 权限与提问卡片会带上 AI 此前的正文（不含思考）；正文过长时单独成卡，过程卡同步移除已投影的内容。
+- 👤 单用户设计：只应答配置的那个飞书账号。
+- ✨ 良好的交互：作者认为当前设计视觉上很容易抓到重点信息。🎨 包括卡片颜色，使用大量emoji做出高亮提示等。
+- 🖱️ 大多数情况支持使用交互式卡片给出相关操作，方便用户给出答复、批准权限，或切换工作区（workspace）、切换会话（session）。
+- ⌨️ 定义了很多斜杠指令完成常见的需求，可使用`/help`查看能力。
+- ⏸ 可随时在TUI中使能或关闭该插件，以便于在不使用的时候断开与飞书的连接，避免多余的提醒或不必要的信息泄露到飞书中。
 
 ## 快速开始
 
 ### 环境要求
 
-- OpenCode V2（开发基线 `v2.5.1`），以后台服务方式运行。
-- 一个企业自建飞书应用，已开启机器人能力。
+- OpenCode V2（开发基线 `v2.5.1`，建议至少使用大于这个版本的OpenCode），启动OpenCode service即可，当然，打开TUI的话，两边状态也是同步的。（可以随时在TUI或者飞书中来回切换工作，特别适合需要随时去健身，或者出去买个奶茶之类的场景）
+- 一个企业自建飞书应用，已开启机器人能力并且配置相关权限。（参考[飞书开放平台的相关说明](https://open.feishu.cn/document/client-docs/bot-v3/how-to-use-bot-in-feishu?lang=zh-CN)）
+- 一个能运行飞书APP的设备。
+- 良好的互联网环境。
 
 ### 安装
 
@@ -29,19 +46,19 @@ opencode plugin add opencode-feishu-remote
 
 ### 配置凭据
 
-飞书应用凭据单独放在 `~/.config/opencode/opencode-feishu-remote-secrets.json`，不要写进 `opencode.jsonc`，也不要把这个文件提交到仓库：
+飞书应用凭据单独放在 `~/.config/opencode/opencode-feishu-remote-secrets.json`，注意，如果使用版本控制软件的话，请勿将这个文件共享给他人：
 
 ```jsonc
 {
-  "appId": "cli_xxx",
-  "appSecret": "xxx",
-  "receiverId": "ngc1300@example.com",
-  "receiverType": "email",
-  "logLevel": "info"
+  "appId": "cli_xxx",                   // 飞书机器人/智能体的APP ID
+  "appSecret": "xxx",                   // 飞书机器人/智能体的密钥
+  "receiverId": "ngc1300@example.com",  // 你的飞书账号设置的邮箱，支持 `open_id`、`user_id`、`union_id`、`email`、`chat_id`
+  "receiverType": "email",              // 上面receiverId的类型，支持 `open_id`、`user_id`、`union_id`、`email`、`chat_id`
+  "logLevel": "info"                    // 日志级别
 }
 ```
 
-`receiverType` 支持 `open_id`、`user_id`、`union_id`、`email`、`chat_id`，省略时按 `receiverId` 的前缀推断。`logLevel` 支持 `error`、`warn`、`info`、`debug`、`trace`，默认 `info`。字段值支持 `${ENV_NAME}` 形式的环境变量展开。
+字段值支持 `${ENV_NAME}` 形式的环境变量展开。
 
 `opencode.jsonc` 里只需要声明插件本身；`options` 可留空，或只保留非敏感选项（如 `baseUrl`）：
 
@@ -58,7 +75,12 @@ opencode plugin add opencode-feishu-remote
 
 凭据文件里的字段优先于 `opencode.jsonc` 的 `options`，缺失的字段才会回落到 `options`。凭据路径可用 `OPENCODE_FEISHU_REMOTE_SECRETS` 指向其他文件。
 
-`receiverType` 为 `open_id` 时注意 `open_id` 是**按应用隔离**的：不同飞书应用拿到的 open_id 不一样，跨应用使用会报 `open_id cross app`。不确定时先用 `email`。更换 `appId` 后插件会自动清理旧的 `open_id` 与 `chat_id`；`email` 解析失败时插件会拒绝所有消息并在 TUI 状态里显示错误，不会把首个陌生私聊当成配置用户。
+`receiverType` 为 `open_id` 时注意 `open_id` 是**按应用隔离**的：不同飞书应用拿到的 open_id 不一样，跨应用使用会报 `open_id cross app`。不确定时先用 `email`。
+
+> [!NOTE]
+> 大多数正常情况下，使用Email就可以。
+
+更换 `appId` 后插件会自动清理旧的 `open_id` 与 `chat_id`；`email` 解析失败时插件会拒绝所有消息并在 TUI 状态里显示错误，不会把首个陌生私聊当成配置用户。
 
 ### 配置飞书后台
 
@@ -66,17 +88,53 @@ opencode plugin add opencode-feishu-remote
 2. 事件与回调 → 事件配置 → 订阅方式：**使用长连接接收事件**；添加事件 `im.message.receive_v1`。
 3. 事件与回调 → 回调配置 → 订阅方式：**使用长连接接收回调**；添加回调 `card.action.trigger`（新版卡片回传交互）。
 4. 权限：`im:message`、`im:message:send_as_bot`、`im:resource`、`im:chat:readonly`；接收者类型为邮箱时建议同时开通 `contact:user.base:readonly`。
+    可以批量导入所需权限，复制下面的权限配置然后批量导入到飞书机器人的权限配置中：
+
+    ```json
+    {
+      "scopes": {
+        "tenant": [
+          "im:message.p2p_msg:readonly",
+          "im:message.group_at_msg:readonly",
+          "im:message:send_as_bot",
+          "im:message:readonly",
+          "im:resource",
+          "im:message.reactions:write_only",
+          "contact:user.id:readonly"
+        ],
+        "user": []
+      }
+    }
+    ```
+
 5. 创建版本并发布，确保机器人的可用范围包含你。
 6. 在飞书里打开与机器人的私聊。
 
 > [!IMPORTANT]
-> 长连接是集群随机投递：同一个飞书应用同时存在多个长连接客户端时，每条推送只会随机发给其中一个。一个应用只应保留一个 OpenCode 实例在连。
+> 长连接是集群随机投递：同一个飞书应用同时存在多个长连接客户端时，每条推送只会随机发给其中一个。一个应用只应保留一个 OpenCode 实例在连。正如上文所述，插件适合一个用户使用一个专属飞书机器人/智能体，操作单台设备上的 OpenCode service。不建议适用于多个人操作同一个 OpenCode，或者一个人操作多个 OpenCode。设计中没有考虑这类情况。强行使用会发生未预期行为。
+
+> [!NOTE]
+> 飞书目前支持直接创建一个“智能体”。如果你创建智能体，那么上面所有的必要权限应该是自动开通的，无需额外处理。
+
+### 开始使用
+
+在飞书里打开与机器人的私聊，你就可以输入`/help`查看提示，然后使用`/workspace`选择一个工作区，并选择会话，或者`/new`一个新的会话，开始操作OpenCode了。
+
+你甚至都不用看本插件的操作文档，直接和你的AI开始对话，询问能力，或者如何执行相关功能即可。
+
+请自由摸索插件的使用方式和功能吧。
+
+### 发现问题
+
+如果发现问题或者bug，或者希望增加功能特性，请提issue。当然，作者也鼓励大家提供PR。
+
+## 详细介绍
 
 ### 行为配置
 
 可选，放在 `~/.config/opencode/opencode-feishu-remote.json`。缺失时使用默认值，文件损坏时记录日志并回落默认值。
 
-```jsonc
+```json
 {
   "mirror": {
     "sessions": "root",              // focus | root | all；root = 所有根会话，不限工作区；可被 /push 覆盖
@@ -126,29 +184,29 @@ opencode plugin add opencode-feishu-remote
 
 ### 指令
 
-| 指令 | 说明 |
-| :--- | :--- |
-| `/status` | 焦点会话、工作区、推送范围、插件与 OpenCode 版本、活跃会话/工作区（30 分钟/4 小时/24 小时）、计算机本地 OpenCode 端未查看过的会话 |
-| `/help` `/commands` | 飞书指令 + 当前项目可用的 OpenCode 指令 |
-| `/sessions [all] [页码]` | 会话列表，显示范围、总数与页码（每页 10 个）；`all` 查看全部项目 |
-| `/use <序号\|会话ID>` | 切换焦点会话 |
-| `/new [标题]` | 在当前工作区新建会话 |
-| `/cd <路径>` | 浏览该路径并进入工作区确认（不直接新建会话） |
-| `/ls [路径]` | 打开目录浏览器，确认路径后才打开工作区或新建会话 |
-| `/workspace [序号\|路径]` | 查看工作区；带参数时进入该目录的确认卡片 |
-| `/workspace add <绝对路径>` | 添加工作区 |
-| `/agent [plan\|build]` | 查看或切换 agent |
-| `/model [provider/model]` | 查看或切换模型 |
-| `/stop` | 中断执行：停止所有生成与工具调用，等价于 TUI 中连按两次 Esc，停掉当前会话的所有操作 |
-| `/cancel` | 出现权限批准请求或提问时使用：取消 AI 的这个请求，并让它尝试继续处理 |
-| `/compact` | 压缩上下文 |
-| `/card [项] [on\|off\|auto]` | 查看或切换过程卡开关；不带参数时列出全部开关，`auto` 恢复行为配置文件的设置 |
-| `/push [focus\|root\|all\|auto]` | 查看或切换推送范围；`focus` 只推送焦点会话，`auto` 恢复行为配置 |
-| `/history` | 列出焦点会话的历史轮次摘要（用户输入与 AI 文本输出）；过长时自动拆成多张带页码的卡片 |
-| `/rename <标题>` | 重命名会话 |
-| `/remove` `/rm` | 删除当前焦点会话并清空焦点；没有焦点时提示先选择会话 |
-| `/answer <字段> <值>` | 回答结构化提问的兜底入口 |
-| `/oc <指令> [参数]` | 强制执行 OpenCode 服务端指令，用于与飞书指令同名时 |
+| 序号 | 指令 | 说明 |
+| :--- | :--- | :--- |
+| 1 | `/status` | 焦点会话、工作区、推送范围、插件与 OpenCode 版本、活跃会话/工作区（30 分钟/4 小时/24 小时）、计算机本地 OpenCode 端未查看过的会话 |
+| 2 | `/help` `/commands` | 飞书指令 + 当前项目可用的 OpenCode 指令 |
+| 3 | `/sessions [all] [页码]` | 会话列表，显示范围、总数与页码（每页 10 个）；`all` 查看全部项目 |
+| 4 | `/use <序号\|会话ID>` | 切换焦点会话 |
+| 5 | `/new [标题]` | 在当前工作区新建会话 |
+| 6 | `/cd <路径>` | 浏览该路径并进入工作区确认（不直接新建会话） |
+| 7 | `/ls [路径]` | 打开目录浏览器，确认路径后才打开工作区或新建会话 |
+| 8 | `/workspace [序号\|路径]` | 查看工作区；带参数时进入该目录的确认卡片 |
+| 9 | `/workspace add <绝对路径>` | 添加工作区 |
+| 10 | `/agent [plan\|build]` | 查看或切换 agent |
+| 11 | `/model [provider/model]` | 查看或切换模型 |
+| 12 | `/stop` | 中断执行：停止所有生成与工具调用，等价于 TUI 中连按两次 Esc，停掉当前会话的所有操作 |
+| 13 | `/cancel` | 出现权限批准请求或提问时使用：取消 AI 的这个请求，并让它尝试继续处理 |
+| 14 | `/compact` | 压缩上下文 |
+| 15 | `/card [项] [on\|off\|auto]` | 查看或切换过程卡开关；不带参数时列出全部开关，`auto` 恢复行为配置文件的设置 |
+| 16 | `/push [focus\|root\|all\|auto]` | 查看或切换推送范围；`focus` 只推送焦点会话，`auto` 恢复行为配置 |
+| 17 | `/history` | 列出焦点会话的历史轮次摘要（用户输入与 AI 文本输出）；过长时自动拆成多张带页码的卡片 |
+| 18 | `/rename <标题>` | 重命名会话 |
+| 19 | `/remove` `/rm` | 删除当前焦点会话并清空焦点；没有焦点时提示先选择会话 |
+| 20 | `/answer <字段> <值>` | 回答结构化提问的兜底入口 |
+| 21 | `/oc <指令> [参数]` | 强制执行 OpenCode 服务端指令，用于与飞书指令同名时 |
 
 指令名大小写不敏感，并支持唯一前缀补全：`/stat` 等价于 `/status`，`/rev` 会匹配当前项目的 `review` 指令。前缀同时匹配多条指令时（例如 `/s`）不会执行，而是列出全部候选并要求补全。每条指令的结果都会在开头回显实际执行的指令；经前缀补全时还会显示原始输入，例如 `已执行 /status（由 /stat 匹配）`。
 
@@ -188,43 +246,43 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 
 所有会话卡片都会在底部、用量行（模型等）下面追加一行灰色小字，分别用 `💬 会话：<会话标题>` 与 `📂 工作区：<绝对路径>` 标明卡片归属；路径用行内代码完整展示，切换按钮位于这行归属信息之后。用 12px 小字代替代码块，既能在卡片较多时一眼确认归属，也不会额外撑高卡片。
 
-| 卡片 | 标题示例 | 颜色 | 发送时机与状态 |
-| :--- | :--- | :--- | :--- |
-| 过程卡 | `🎯 焦点会话 · ⏳ 运行中 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 每轮开始时创建，在同一张卡片上静默更新；状态依次为 `⏳ 运行中`、`🟢 已完成`、`🔴 出错`、`⚪ 已取消` |
-| 结果卡 | `🎯 焦点会话 · 🟢 已完成 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#34c724;color:#1f2329">绿</span> | 本轮有最终回答；超长时拆成多张，标题带 `1/N` 进度 |
-| 计划卡 | `🎯 焦点会话 · 🟠 计划完成 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | plan agent 完成一轮 |
-| 错误卡 | `🎯 焦点会话 · 🔴 出错 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#f54a45;color:#1f2329">红</span> | 本轮失败，`notifications.error` |
-| 取消卡 | `🎯 焦点会话 · ⚪ 已取消 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本轮中断，`notifications.interrupted` |
-| 权限请求 | `💬 其他会话 · 🟣 权限请求 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#7f3bf5;color:#fff">紫</span> | 需要批准命令、文件或网络操作，卡片会列出具体路径、命令、文件改动或工具输入 |
-| 权限结果 | `💬 其他会话 · ⚪ 已允许一次 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 点击允许或拒绝后，原卡片就地更新；保留动作、路径、命令、文件改动与工具输入，只移除操作按钮；状态包括 `已允许一次`、`已始终允许`、`已拒绝`、`已取消`、`已失效` |
-| 提问卡 | `💬 其他会话 · ⌨️ 需要回答 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ffc60a;color:#1f2329">黄</span> | 结构化提问，`notifications.question` |
-| 提问结果 | `💬 其他会话 · ⚪ 已回复 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 回答或取消后原卡片就地更新：保留题目与已选答案，回答类按钮全部置灰不可点；状态包括 `已回复`、`已取消`、`已失效` |
-| AI 回复 | `🎯 焦点会话 · 💬 AI 回复 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 权限或提问之前的 AI 正文过长时先单独发送；超长时拆成多张，标题带 `1/N` 进度 |
-| 用户输入 | `💬 其他会话 · 🎤 用户输入 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本地 TUI 的输入被镜像到飞书，`mirror.localUserMessages` |
-| 新会话 | `💬 其他会话 · 🆕 新会话 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 新建会话，`notifications.sessionCreated`（默认关闭） |
-| 会话列表 | `📋 会话列表` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/sessions` |
-| 目录浏览器 | `📂 选择工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/ls` |
-| 工作区确认 | `📂 确认工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/cd`、`/workspace <路径>`、目录浏览器点「下一步」、工作区列表点「切换到」（原地替换列表卡片） |
-| 选择结束 | `📂 已取消选择` / `📂 选择已超时` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 取消或超时；成功时不发新卡片，原选择卡片直接冻结 |
-| 需要重新选择 | `⚠️ 需要重新选择` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | 工作区/会话类操作失败、焦点会话不存在或被归档/删除 |
-| 工作区 | `📁 工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/workspace`、`/workspace add`；当前项显示「✅ 已选择」，切换完成后整卡冻结并补一行结果说明 |
-| 状态 | `ℹ️ 状态` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/status`；切换会话或工作区后补发同一张状态卡 |
-| 指令 | `❓ 指令` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/help`、`/commands` |
-| 历史 | `🎯 焦点会话 · 📜 历史 1/2 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/history`；按轮次列出用户输入与 AI 文本输出，超长时拆成多张，标题与底部都标页码 |
+| 序号 | 卡片 | 标题示例 | 颜色 | 发送时机与状态 |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | 过程卡 | `🎯 焦点会话 · ⏳ 运行中 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 每轮开始时创建，在同一张卡片上静默更新；状态依次为 `⏳ 运行中`、`🟢 已完成`、`🔴 出错`、`⚪ 已取消` |
+| 2 | 结果卡 | `🎯 焦点会话 · 🟢 已完成 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#34c724;color:#1f2329">绿</span> | 本轮有最终回答；超长时拆成多张，标题带 `1/N` 进度 |
+| 3 | 计划卡 | `🎯 焦点会话 · 🟠 计划完成 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | plan agent 完成一轮 |
+| 4 | 错误卡 | `🎯 焦点会话 · 🔴 出错 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#f54a45;color:#1f2329">红</span> | 本轮失败，`notifications.error` |
+| 5 | 取消卡 | `🎯 焦点会话 · ⚪ 已取消 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本轮中断，`notifications.interrupted` |
+| 6 | 权限请求 | `💬 其他会话 · 🟣 权限请求 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#7f3bf5;color:#fff">紫</span> | 需要批准命令、文件或网络操作，卡片会列出具体路径、命令、文件改动或工具输入 |
+| 7 | 权限结果 | `💬 其他会话 · ⚪ 已允许一次 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 点击允许或拒绝后，原卡片就地更新；保留动作、路径、命令、文件改动与工具输入，只移除操作按钮；状态包括 `已允许一次`、`已始终允许`、`已拒绝`、`已取消`、`已失效` |
+| 8 | 提问卡 | `💬 其他会话 · ⌨️ 需要回答 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ffc60a;color:#1f2329">黄</span> | 结构化提问，`notifications.question` |
+| 9 | 提问结果 | `💬 其他会话 · ⚪ 已回复 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 回答或取消后原卡片就地更新：保留题目与已选答案，回答类按钮全部置灰不可点；状态包括 `已回复`、`已取消`、`已失效` |
+| 10 | AI 回复 | `🎯 焦点会话 · 💬 AI 回复 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 权限或提问之前的 AI 正文过长时先单独发送；超长时拆成多张，标题带 `1/N` 进度 |
+| 11 | 用户输入 | `💬 其他会话 · 🎤 用户输入 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本地 TUI 的输入被镜像到飞书，`mirror.localUserMessages` |
+| 12 | 新会话 | `💬 其他会话 · 🆕 新会话 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 新建会话，`notifications.sessionCreated`（默认关闭） |
+| 13 | 会话列表 | `📋 会话列表` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/sessions` |
+| 14 | 目录浏览器 | `📂 选择工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/ls` |
+| 15 | 工作区确认 | `📂 确认工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/cd`、`/workspace <路径>`、目录浏览器点「下一步」、工作区列表点「切换到」（原地替换列表卡片） |
+| 16 | 选择结束 | `📂 已取消选择` / `📂 选择已超时` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 取消或超时；成功时不发新卡片，原选择卡片直接冻结 |
+| 17 | 需要重新选择 | `⚠️ 需要重新选择` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | 工作区/会话类操作失败、焦点会话不存在或被归档/删除 |
+| 18 | 工作区 | `📁 工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/workspace`、`/workspace add`；当前项显示「✅ 已选择」，切换完成后整卡冻结并补一行结果说明 |
+| 19 | 状态 | `ℹ️ 状态` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/status`；切换会话或工作区后补发同一张状态卡 |
+| 20 | 指令 | `❓ 指令` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/help`、`/commands` |
+| 21 | 历史 | `🎯 焦点会话 · 📜 历史 1/2 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/history`；按轮次列出用户输入与 AI 文本输出，超长时拆成多张，标题与底部都标页码 |
 
 上表最后几个管理类卡片不对应单个会话，因此不套用会话标题格式，也不需要会话归属信息。过程卡刻意不按状态换色：所有状态都是灰色，只在标题的状态段用 `⏳`/`🟢`/`🔴`/`⚪` 区分进行中与结果，避免聊天列表被大量彩色卡片占据。其余卡片只在需要关注时使用颜色。切换会话或工作区后补发的状态卡与 `/status` 完全相同（含活跃统计）；活跃统计需要翻页读取全部会话，因此回执异步发送，不占用卡片回调的应答时间。
 
 除卡片之外，还会收到这些普通聊天消息：
 
-| 消息 | 内容示例 | 发送时机 |
-| :--- | :--- | :--- |
-| 连接提示 | 富文本：`✅ 飞书远程已连接…`，并列出焦点会话与工作区 | 长连接建立，`notifications.connect` |
-| 关闭提示 | 富文本：`❌ 飞书远程已关闭…` | 关闭桥接前，`notifications.disconnect` |
-| 指令回执 | `已切换焦点会话。`、`已新建并切换到会话 ses_xxx。`、`已执行 /review。`、`用法：…`、`未知指令：…` | 发送斜杠指令 |
-| 结果文本 | 本轮最终回答 | `result.mode=text` |
-| 失败说明 | `发送到 OpenCode 失败：…`、`附件处理失败：…`、`读取会话列表失败：…` | 指令或消息处理出现异常 |
-| 主动推送 | 文本、图片、文件 | agent 调用 `send_feishu` 工具 |
-| 处理表情 | 收到消息上出现 `Typing` 等表情 | 收到消息后添加，本轮结束或指令处理完取消 |
+| 序号 | 消息 | 内容示例 | 发送时机 |
+| :--- | :--- | :--- | :--- |
+| 1 | 🔗 连接提示 | 富文本：`✅ 飞书远程已连接…`，并列出焦点会话与工作区 | 长连接建立，`notifications.connect` |
+| 2 | 🔌 关闭提示 | 富文本：`❌ 飞书远程已关闭…` | 关闭桥接前，`notifications.disconnect` |
+| 3 | ⌨️ 指令回执 | `已切换焦点会话。`、`已新建并切换到会话 ses_xxx。`、`已执行 /review。`、`用法：…`、`未知指令：…` | 发送斜杠指令 |
+| 4 | 📄 结果文本 | 本轮最终回答 | `result.mode=text` |
+| 5 | ⚠️ 失败说明 | `发送到 OpenCode 失败：…`、`附件处理失败：…`、`读取会话列表失败：…` | 指令或消息处理出现异常 |
+| 6 | 📤 主动推送 | 文本、图片、文件 | agent 调用 `send_feishu` 工具 |
+| 7 | ⏳ 处理表情 | 收到消息上出现 `Typing` 等表情 | 收到消息后添加，本轮结束或指令处理完取消 |
 
 `send_feishu` 是插件对模型暴露的唯一工具，只在飞书远程开启且凭据可用时注册；关闭后模型看不到它，重新开启会自动恢复，不需要重启 OpenCode。
 
@@ -238,13 +296,13 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 
 `/card` 统一管理过程卡的外观开关，只影响插件渲染，不改变 OpenCode 的推理或工具行为：
 
-| 用法 | 说明 |
-| :--- | :--- |
-| `/card` | 列出全部开关、当前值与来源（跟随行为配置 / 状态文件覆盖） |
-| `/card progress on\|off\|auto` | 是否发送过程卡 |
-| `/card thinking on\|off\|auto` | 过程卡是否展示思考内容 |
-| `/card tools on\|off\|auto` | 过程卡是否展示执行过程 |
-| `/card expand [thinking\|tools] on\|off\|auto` | 运行中是否自动展开思考/执行面板；省略面板时两个一起改 |
+| 序号 | 用法 | 说明 |
+| :--- | :--- | :--- |
+| 1 | `/card` | 列出全部开关、当前值与来源（跟随行为配置 / 状态文件覆盖） |
+| 2 | `/card progress on\|off\|auto` | 是否发送过程卡 |
+| 3 | `/card thinking on\|off\|auto` | 过程卡是否展示思考内容 |
+| 4 | `/card tools on\|off\|auto` | 过程卡是否展示执行过程 |
+| 5 | `/card expand [thinking\|tools] on\|off\|auto` | 运行中是否自动展开思考/执行面板；省略面板时两个一起改 |
 
 覆盖值记录在状态文件中，`auto` 会清除覆盖并重新跟随行为配置。关闭过程卡后不再新发过程卡，已经发出的卡片会在本轮结束时封口，不会停在“运行中”。
 
@@ -275,27 +333,46 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 
 插件运行在 OpenCode server 内，stdout 通常不可见。日志写在 `~/.local/share/opencode/log/opencode-feishu-remote.log`，超过 2MB 轮转一次。
 
+默认的日志等级是`info`。
+
 ## 常见问题
 
-**飞书提示「目标回调服务当前未在线」**
+### 飞书提示「目标回调服务当前未在线」
 
 说明卡片回调没有走长连接。检查「事件与回调 → 回调配置」的订阅方式，并确认已经添加 `card.action.trigger`。
 
-**改了插件代码但行为没变**
+### 改了插件代码但行为没变
 
 OpenCode 热重载插件时不会重新加载被缓存的间接依赖。开发期修改源码后执行一次 `opencode service restart`。
 
-**飞书发消息没反应**
+### 飞书发消息没反应
 
 依次检查：TUI 侧栏的开关是否打开、连接是否正常、发送者是否就是配置的接收者、应用是否已发布且机器人在可用范围内。
 
-**关闭桥接后飞书仍然有响应**
+### 关闭桥接后飞书仍然有响应
 
 长连接是集群随机投递，任何持有该应用长连接的客户端都会抢到消息。常见来源是调试用的 `scripts/probe-listen.ts`（它会回复“收到：…”），以及另一个仍在运行的 OpenCode 实例。把这些客户端全部停掉，只保留当前的 OpenCode 服务。
 
-**图片或文件没有出现在会话里**
+### 图片或文件没有出现在会话里
 
 确认 `.temp/feishu/` 下已有文件；超过 `media.maxDownloadMb` 的附件会被拒绝。图片要真正进入模型请求还需要当前模型支持图片输入，纯文本模型会收到替代说明。
+
+### 关于网络波动
+
+这里链路涉及三个节点：**飞书服务器**、**用户飞书客户端**，以及**OpenCode端**。
+
+- **飞书服务器**和**用户飞书客户端**之间网络不稳定造成的影响，取决于飞书如何处理用户未收到的消息。一般来讲，只要网络重新连上，飞书会保证客户端不遗漏的收到消息。
+- **飞书服务器**和**OpenCode端**出现网络不稳定（比如你的服务器网线松了，或者是用WiFi等不稳定连接方式），可能确实会导致丢失一些卡片通知，或者用户消息送达不及时。通常情况下，你会很快意识到消息似乎没有发送成功或者接收成功，你可以尝试重发。询问AI情况，或者在飞书中使用 `/history` 命令查看实际 AI 接收到的信息情况。本插件没有专门针对弱网环境下进行优化。因为作者认为这么凑合用其实是足够的，而且大多数情况下OpenCode端和飞书服务器的连接应该是稳定的，如果网络不稳定到插件都没法正常使用了，那本插件不能正常使用这个问题的优先级应该也不是最紧迫的了...用户可能会有更大的麻烦以至于必须先修复网络稳定性问题。
+
+### 关于隐私
+
+飞书会保证**飞书服务器**、**用户飞书客户端**，以及**飞书服务器**、**OpenCode端**两个连接之间存在独立的TLS加密。
+
+按照飞书的用户协议所述，飞书服务器会获得并可查看所有的用户通信内容（通常是为了符合相关的法律法规）。
+
+在不使用到飞书远程操作的情况下，建议在TUI中关闭该插件，以避免可能泄露不必要的信息或增大受到攻击的安全风险。
+
+本插件自身没有任何额外遥测功能。
 
 ## 开发
 
@@ -319,4 +396,8 @@ bun test
 
 ## 许可证
 
-本项目以 GNU General Public License v3.0（仅该版本，`GPL-3.0-only`）发布，完整条款见 [LICENSE](./LICENSE)。
+[OpenCode-feishu-remote](https://github.com/NGC13009/OpenCode-feishu-remote.git)以 GNU General Public License v3.0发布.
+
+[LICENSE](./LICENSE)
+
+[NGC13009](https://github.com/NGC13009)
