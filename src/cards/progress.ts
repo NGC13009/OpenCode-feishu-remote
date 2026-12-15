@@ -1,5 +1,6 @@
 import type { RemoteConfig } from "../config"
-import { formatDuration, formatUsageLine, summarizeToolInput, summarizeToolOutput, tailLines, toolEmoji, toolStatusIcon, truncateHead, truncateTail, type UsageInfo } from "../bridge/format"
+import { formatDuration, formatUsageLine, oneLine, summarizeToolInput, summarizeToolOutput, tailLines, toolEmoji, toolStatusIcon, truncateHead, truncateTail, type UsageInfo } from "../bridge/format"
+import { formatRetryWait } from "../session-error"
 import { buildCard, hr, md, panel, sessionCardTitle, sessionFooter, COLORS, type CardElement } from "./schema"
 import { focusButton } from "./actions"
 
@@ -61,6 +62,8 @@ export class ProgressCard {
   private firstTokenAt?: number
   private stepStreamedAt?: number
   private note?: string
+  /** 运行中临时告警（重试安排或单步失败）；成功推进或卡片结束时清除。 */
+  private warning?: string
 
   constructor(sessionID: string, meta: ProgressMeta) {
     this.sessionID = sessionID
@@ -221,10 +224,31 @@ export class ProgressCard {
     return ms < 200 ? 0 : generated / (ms / 1000)
   }
 
+  /** 模型请求失败并已安排自动重试；等待期间过程卡保持可见的失败原因。 */
+  retryScheduled(input: { attempt?: number; message: string; waitMs?: number }): void {
+    const parts: string[] = []
+    if (input.attempt !== undefined) parts.push(`第 ${input.attempt} 次`)
+    if (input.waitMs !== undefined) parts.push(formatRetryWait(input.waitMs))
+    const suffix = parts.length > 0 ? `（${parts.join("，")}）` : ""
+    this.warning = `⚠️ 模型请求失败：${oneLine(input.message, 300)}${suffix}`
+  }
+
+  /** 单步失败但尚未收到重试安排时，也把错误原因留在过程卡里。 */
+  stepFailed(message: string): void {
+    this.warning = `⚠️ 模型请求失败：${oneLine(message, 300)}`
+  }
+
+  clearWarning(): boolean {
+    if (this.warning === undefined) return false
+    this.warning = undefined
+    return true
+  }
+
   finish(status: ProgressStatus, note?: string): void {
     if (this.finished) return
     this.status = status
     this.endedAt = Date.now()
+    this.warning = undefined
     if (note) this.note = note
   }
 
@@ -311,6 +335,7 @@ export class ProgressCard {
 
   render(config: RemoteConfig): Record<string, unknown> {
     const elements: CardElement[] = []
+    if (this.warning) elements.push(md(this.warning))
     const reasoning = this.renderReasoning(config)
     if (reasoning) elements.push(reasoning)
     const text = this.renderText(config)

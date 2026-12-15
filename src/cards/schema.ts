@@ -27,6 +27,7 @@ export const COLORS = {
   info: "grey",
   cancelled: "grey",
   plan: "orange",
+  warning: "orange",
 } as const satisfies Record<string, HeaderColor>
 
 export interface CardSpec {

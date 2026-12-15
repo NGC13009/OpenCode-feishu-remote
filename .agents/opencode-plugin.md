@@ -130,6 +130,8 @@
 - 工作区/会话类失败只有一个出口 `Hub.reportTargetFailure()`：指令的 catch、卡片回调的 catch、选择器动作失败、焦点丢失事件都调它，统一发「⚠️ 需要重新选择」卡片。恢复按钮（`recover*`）在任何门禁下都放行，避免失败后无路可走。
 - 选择类卡片不要叠加消息：从工作区列表点「切换到」时，直接把列表卡片原地 patch 成确认卡片；确认成功后把同一张卡片冻结为工作区列表（当前项「✅ 已选择」、其余按钮 `disabled`、末尾补一行结果说明）。切换结果只靠状态卡回执（与 `/status` 同款），不要再发「工作区已就绪」之类的重复卡片。飞书按钮 `type` 没有绿色；工作区、会话、模型列表里的当前项统一用 `default` + `disabled` 置灰，不要再用 `primary_filled` 之类的强调按钮（已从 `ButtonType` 移除）。
 
+- 模型 API 的 429 等可重试错误通常只会触发 `session.retry.scheduled`（`error.status/message/response.body`、`attempt`、`at`、`retryAfterMs`），不会进 `session.execution.failed`；必须在收到该事件时同步登记重试状态与过程卡提示，再异步查会话信息发提醒，恢复事件先到时按 `outcome` 直接发「已恢复」，避免竞态把提醒卡卡在「重试中」。`session.step.failed` 也要把 `error` 写进过程卡。每轮执行只推送首次重试（受 `notifications.error` 控制），后续重试只更新过程卡；恢复/失败/取消都原地 patch 提醒卡，子会话继续按 `mirror.sessions` 过滤。
+
 ## 推送范围与历史
 
 - 推送范围覆盖放 `state.mirrorSessions`，由 `Hub.getConfig()` 合并进 `mirror.sessions`；`/push` 只改状态文件，不改用户行为配置，`auto` 清覆盖。`focus` 范围要在 `withProgress()` / `ensureProgress()` 入口同步门禁，不能只靠 `resolveProgress()` 事后抑制，否则非焦点会话仍会建立过程卡状态。

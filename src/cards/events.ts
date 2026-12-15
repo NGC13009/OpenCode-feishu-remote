@@ -5,13 +5,14 @@ import type { HistoryTurn } from "../history"
 import { paginateHistory } from "../history"
 import { formatSystemMemory, type SystemMemory } from "../system"
 import { commandEchoMarkdown, formatContextSize, formatUsageLine, oneLine, truncateHead, type CommandEcho, type UsageInfo } from "../bridge/format"
+import { formatRetryWait } from "../session-error"
 import { BUILTIN_HELP, type BuiltinHelp } from "../help"
 import { MODEL_PAGE_SIZE, modelKey, modelPageCount, recentKeys, type ModelRef, type ModelSummary } from "../models"
 import { ACTION, focusButton } from "./actions"
 import { normalizeCardMarkdown, splitCardMarkdown } from "./card-markdown"
 import { markdownInlineCode } from "./markdown-images"
 import type { OmittedImage } from "../card-images"
-import { buildCard, button, COLORS, hr, listRow, md, panel, sessionCardTitle, sessionFooter, type ButtonType, type CardElement } from "./schema"
+import { buildCard, button, COLORS, hr, listRow, md, panel, sessionCardTitle, sessionFooter, type ButtonType, type CardElement, type HeaderColor } from "./schema"
 
 export interface SessionSummary {
   id: string
@@ -485,6 +486,61 @@ export function assistantContextCards(input: {
       template: COLORS.info,
       elements,
     })
+  })
+}
+
+export type RetryCardState = "retrying" | "recovered" | "failed" | "cancelled"
+
+const RETRY_CARD_META: Record<RetryCardState, { status: string; template: HeaderColor; lead: string }> = {
+  retrying: {
+    status: "🟠 重试中",
+    template: COLORS.warning,
+    lead: "模型请求失败，OpenCode 将自动重试；同一轮后续重试只更新过程卡，不再重复推送。",
+  },
+  recovered: {
+    status: "🟢 已恢复",
+    template: COLORS.done,
+    lead: "之前的模型请求失败已重试成功，本轮继续执行。",
+  },
+  failed: {
+    status: "🔴 未恢复",
+    template: COLORS.error,
+    lead: "自动重试后本轮仍然失败，最终错误见错误卡。",
+  },
+  cancelled: {
+    status: "⚪ 已取消",
+    template: COLORS.cancelled,
+    lead: "本轮在等待重试期间已取消。",
+  },
+}
+
+/** 模型请求重试提醒：首次重试发出，恢复/失败/取消后原地更新同一条消息。 */
+export function retryCard(input: {
+  sessionID: string
+  sessionTitle: string
+  isFocus: boolean
+  directory?: string
+  model?: string
+  attempt?: number
+  message: string
+  waitMs?: number
+  state: RetryCardState
+}): Record<string, unknown> {
+  const meta = RETRY_CARD_META[input.state]
+  const lines: string[] = [meta.lead, "", `错误：${oneLine(input.message, 500)}`]
+  const schedule: string[] = []
+  if (input.attempt !== undefined) schedule.push(`第 ${input.attempt} 次`)
+  if (input.state === "retrying" && input.waitMs !== undefined) schedule.push(formatRetryWait(input.waitMs))
+  if (schedule.length > 0) lines.push(`${input.state === "retrying" ? "重试安排" : "重试"}：${schedule.join("，")}`)
+  if (input.model) lines.push(`模型：\`${input.model}\``)
+  const elements: CardElement[] = [md(lines.join("\n"))]
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  if (footer) elements.push(footer)
+  if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
+  return buildCard({
+    title: sessionCardTitle({ isFocus: input.isFocus, status: meta.status, sessionTitle: input.sessionTitle }),
+    template: meta.template,
+    elements,
   })
 }
 

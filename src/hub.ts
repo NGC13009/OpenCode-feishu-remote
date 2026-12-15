@@ -35,6 +35,7 @@ import {
   planCard,
   questionCard,
   resultCards,
+  retryCard,
   SESSION_PAGE_SIZE,
   sessionPageCount,
   sessionsCard,
@@ -48,6 +49,7 @@ import {
   type FormFieldView,
   type FormView,
   type PermissionView,
+  type RetryCardState,
   type SessionSummary,
 } from "./cards/events"
 import {
@@ -66,6 +68,7 @@ import { collectHistory, type HistoryTurn } from "./history"
 import { summarizeActivity, type ActivityStats } from "./activity"
 import { readSystemMemory } from "./system"
 import { errorMessage, logError, logInfo, logWarn } from "./log"
+import { formatSessionError, retryWaitMs } from "./session-error"
 import type { ConnectionPhase, PluginEvent, SessionInfoLike, StatusSnapshot } from "./types"
 import { FeishuRemoteRpc } from "./rpc"
 import { VERSION } from "./version"
@@ -114,6 +117,21 @@ type SessionLookup =
   | { status: "missing" }
   | { status: "error"; error: unknown }
 
+/** 本轮执行首次模型重试时发出的提醒卡；恢复/失败/取消时原地更新，不重复推送。 */
+interface RetryNoticeState {
+  sessionID: string
+  title: string
+  isFocus: boolean
+  directory?: string
+  model?: string
+  attempt?: number
+  message: string
+  waitMs?: number
+  messageID?: string
+  outcome?: Exclude<RetryCardState, "retrying">
+  settled: boolean
+}
+
 interface ProgressEntry {
   card: ProgressCard
   ready: boolean
@@ -124,6 +142,8 @@ interface ProgressEntry {
   sendUUID: string
   /** 结束后延迟删除的定时器，复用卡片时取消。 */
   expiry?: ReturnType<typeof setTimeout>
+  /** 本轮的重试提醒状态；随过程卡轮次一起新建与丢弃。 */
+  retryNotice?: RetryNoticeState
 }
 
 interface SessionPageState {
@@ -225,6 +245,10 @@ function isInside(parent: string, child: string): boolean {
 /** 事件里的数字字段可能缺失；缺失时不参与累加与上下文快照。 */
 function optionalNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined
+}
+
+function optionalPositiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined
 }
 
 export class Hub {
@@ -963,44 +987,53 @@ export class Hub {
           this.ensureProgress(data.sessionID)
           break
         case "session.text.started":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.appendText("", data.assistantMessageID))
           break
         case "session.text.delta":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.appendText(String(data.delta ?? ""), data.assistantMessageID))
           break
         case "session.reasoning.delta":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.appendReasoning(String(data.delta ?? "")))
           break
         case "session.tool.input.started":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.toolStarted(String(data.id ?? ""), String(data.name ?? "tool")))
           break
         case "session.tool.input.ended":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.toolInput(String(data.id ?? ""), data.text))
           break
         case "session.tool.called":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.toolCalled(String(data.id ?? ""), data.input))
           break
         case "session.tool.success":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.toolFinished(String(data.id ?? ""), false, data.content, config.mirror.toolOutputMaxChars))
           break
         case "session.tool.failed":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.toolFinished(String(data.id ?? ""), true, data.content ?? data.error, config.mirror.toolOutputMaxChars))
           break
         case "session.step.ended":
+          this.recoverRetry(data.sessionID)
+          this.withProgress(data.sessionID, (card) => {
+            card.stepEnded()
+            this.applyStepUsage(card, data)
+          })
+          break
         case "session.step.failed":
           this.withProgress(data.sessionID, (card) => {
             card.stepEnded()
-            const tokens = data.tokens ?? {}
-            const cache = tokens.cache ?? {}
-            card.setUsage({
-              input: optionalNumber(tokens.input),
-              output: optionalNumber(tokens.output),
-              reasoning: optionalNumber(tokens.reasoning),
-              cacheRead: optionalNumber(cache.read),
-              cacheWrite: optionalNumber(cache.write),
-              cost: optionalNumber(data.cost),
-            })
+            card.stepFailed(formatSessionError(data.error))
+            this.applyStepUsage(card, data)
           })
+          break
+        case "session.retry.scheduled":
+          this.onRetryScheduled(data, config)
           break
         case "session.step.started":
           this.withProgress(data.sessionID, (card) => {
@@ -1014,16 +1047,19 @@ export class Hub {
           })
           break
         case "session.step.streamed":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.stepStreamed())
           break
         case "session.step.first-token":
+          this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.stepFirstToken())
           break
         case "session.execution.succeeded":
+          this.recoverRetry(data.sessionID)
           await this.onExecutionEnd(data.sessionID, "done", undefined)
           break
         case "session.execution.failed":
-          await this.onExecutionEnd(data.sessionID, "error", String(data.error?.message ?? "未知错误"))
+          await this.onExecutionEnd(data.sessionID, "error", formatSessionError(data.error))
           break
         case "session.execution.interrupted":
           await this.onExecutionEnd(data.sessionID, "cancelled", String(data.reason ?? "unknown"))
@@ -1101,6 +1137,121 @@ export class Hub {
     }
   }
 
+  private applyStepUsage(card: ProgressCard, data: Record<string, any>): void {
+    const tokens = data.tokens ?? {}
+    const cache = tokens.cache ?? {}
+    card.setUsage({
+      input: optionalNumber(tokens.input),
+      output: optionalNumber(tokens.output),
+      reasoning: optionalNumber(tokens.reasoning),
+      cacheRead: optionalNumber(cache.read),
+      cacheWrite: optionalNumber(cache.write),
+      cost: optionalNumber(data.cost),
+    })
+  }
+
+  /**
+   * 模型请求失败并安排重试：过程卡同步展示重试状态；每轮执行首次重试额外发送一条提醒，
+   * 后续重试只更新过程卡，避免 429 连续重试时刷屏。
+   */
+  private onRetryScheduled(data: Record<string, any>, config: RemoteConfig): void {
+    const sessionID = typeof data.sessionID === "string" ? data.sessionID : undefined
+    if (!sessionID) return
+    const message = formatSessionError(data.error)
+    const attempt = optionalPositiveInt(data.attempt)
+    const waitMs = retryWaitMs(data.error, data.at)
+    this.withProgress(sessionID, (card) => card.retryScheduled({ attempt, message, waitMs }))
+    if (!config.notifications.error) return
+    const entry = this.progress.get(sessionID)
+    if (!entry || entry.suppressed) return
+    const existing = entry.retryNotice
+    if (existing) {
+      if (existing.outcome === undefined) {
+        existing.attempt = attempt
+        existing.message = message
+        existing.waitMs = waitMs
+      }
+      return
+    }
+    const cached = this.sessions.get(sessionID)?.info
+    const notice: RetryNoticeState = {
+      sessionID,
+      title: cached?.title?.trim() || sessionID.slice(0, 10),
+      isFocus: this.state.focusSessionID === sessionID,
+      directory: cached?.location?.directory ?? this.sessionDirectorySync(sessionID),
+      model: entry.card.meta.model ?? (cached?.model ? `${cached.model.providerID}/${cached.model.id}` : undefined),
+      attempt,
+      message,
+      waitMs,
+      settled: false,
+    }
+    entry.retryNotice = notice
+    void this.sendRetryNotice(entry, notice)
+  }
+
+  private async sendRetryNotice(entry: ProgressEntry, notice: RetryNoticeState): Promise<void> {
+    const info = await this.getSessionInfo(notice.sessionID)
+    if (info && !this.inScope(info)) {
+      if (entry.retryNotice === notice) entry.retryNotice = undefined
+      return
+    }
+    if (info) {
+      notice.title = info.title?.trim() || notice.title
+      notice.isFocus = this.state.focusSessionID === notice.sessionID
+      notice.directory = info.location?.directory ?? notice.directory
+      if (!notice.model && info.model) notice.model = `${info.model.providerID}/${info.model.id}`
+    }
+    if (this.progress.get(notice.sessionID) !== entry || entry.retryNotice !== notice) return
+    const sentState: RetryCardState = notice.outcome ?? "retrying"
+    const messageID = await this.sendCard(this.renderRetryCard(notice, sentState))
+    if (!messageID) return
+    notice.messageID = messageID
+    if (notice.outcome && !notice.settled) {
+      notice.settled = true
+      if (notice.outcome === sentState) return
+      const updated = await this.updateCard(messageID, this.renderRetryCard(notice, notice.outcome))
+      if (updated) notice.messageID = updated
+    }
+  }
+
+  private renderRetryCard(notice: RetryNoticeState, state: RetryCardState): Record<string, unknown> {
+    return retryCard({
+      sessionID: notice.sessionID,
+      sessionTitle: notice.title,
+      isFocus: notice.isFocus,
+      directory: notice.directory,
+      model: notice.model,
+      attempt: notice.attempt,
+      message: notice.message,
+      waitMs: notice.waitMs,
+      state,
+    })
+  }
+
+  /** 成功推进（首 token、文本/工具输出或正常结束）后清除过程卡告警，并把提醒卡更新为已恢复。 */
+  private recoverRetry(sessionID: string | undefined): void {
+    if (!sessionID) return
+    const entry = this.progress.get(sessionID)
+    if (!entry) return
+    if (entry.card.clearWarning() && !entry.suppressed) this.dirty.add(sessionID)
+    this.settleRetryNotice(sessionID, "recovered")
+  }
+
+  private settleRetryNotice(sessionID: string | undefined, outcome: Exclude<RetryCardState, "retrying">): void {
+    if (!sessionID) return
+    const entry = this.progress.get(sessionID)
+    const notice = entry?.retryNotice
+    if (!notice || notice.outcome) return
+    notice.outcome = outcome
+    if (!notice.messageID || notice.settled) return
+    notice.settled = true
+    void this.updateCard(notice.messageID, this.renderRetryCard(notice, outcome))
+      .then((id) => {
+        if (id) notice.messageID = id
+      })
+      .catch((error) => this.reportProblem(`更新重试提醒卡片失败（${notice.sessionID}）`, error))
+  }
+
   private withProgress(sessionID: string | undefined, apply: (card: ProgressCard) => void): void {
     if (!sessionID || !this.sessionInPushScope(sessionID)) return
     const entry = this.liveProgress(sessionID)
@@ -1172,6 +1323,7 @@ export class Hub {
     const current = this.progress.get(sessionID)
     if (current && !current.card.finished) {
       // 上一轮没有收到结束事件就开了新一轮：先把旧卡片封口，避免它永久停在“运行中”。
+      this.settleRetryNotice(sessionID, "cancelled")
       current.card.finish("cancelled", "新一轮开始前已自动封口")
       void this.flushProgressNow(sessionID)
     }
@@ -1480,6 +1632,9 @@ export class Hub {
     const entry = this.progress.get(sessionID)
     const config = this.getConfig()
     const focus = this.state.focusSessionID === sessionID
+    if (status === "error") this.settleRetryNotice(sessionID, "failed")
+    else if (status === "cancelled") this.settleRetryNotice(sessionID, "cancelled")
+    else this.recoverRetry(sessionID)
     const info = await this.getSessionInfo(sessionID)
     const title = info?.title?.trim() || sessionID.slice(0, 10)
     const directory = info?.location?.directory ?? this.sessionDirectorySync(sessionID)
