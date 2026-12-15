@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-15
+
+### 新增
+
+- 模型 API 可重试错误（如 429）会在飞书推送橙色「重试提醒」卡片，展示 HTTP 状态码、错误消息、重试次数与等待时间；同一轮仅推送首次重试，后续重试只更新过程卡。
+- 过程卡新增重试与单步失败提示，模型请求失败原因在等待重试期间持续可见，成功推进或结束后自动清除。
+- 重试提醒卡片在恢复后原地更新为绿色「已恢复」，最终失败或取消时同步更新为「未恢复」/「已取消」。
+
+### 变更
+
+- `session.step.failed` 与 `session.execution.failed` 统一解析结构化错误详情（状态码、消息与响应体）。
+
 ## [1.2.2] - 2026-12-15
 
 ### 新增
@@ -84,7 +96,8 @@
 - 面向 OpenCode V2，开发基线为 `v2.5.1`。
 - 镜像不按工作区过滤：本地与其他项目的操作同样会推送到飞书，工作区只决定新建会话与 `/sessions` 列表范围。
 
-[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.1...v1.2.0
