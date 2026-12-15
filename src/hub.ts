@@ -1552,7 +1552,7 @@ export class Hub {
           expiredPicker.messageID,
           workspaceResultCard({
             notice: "选择工作区已超时（10 分钟），未做任何改动。",
-            directory: expiredPicker.directory,
+            directory: this.currentWorkspace(),
             title: "📂 选择已超时",
           }),
         )
@@ -2879,7 +2879,7 @@ export class Hub {
         state.messageID,
         workspaceResultCard({
           notice: "已取消选择工作区，未做任何改动。",
-          directory: state.directory,
+          directory: this.currentWorkspace(),
           title: "📂 已取消选择",
         }),
       )

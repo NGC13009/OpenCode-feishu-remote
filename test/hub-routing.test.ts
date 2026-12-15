@@ -430,6 +430,23 @@ describe("工作区选择器", () => {
     expect(JSON.stringify(rec.patched.at(-1)?.card)).toContain("未做任何改动")
   })
 
+  test("取消选择后卡片只显示当前工作区，不显示浏览到的候选目录", async () => {
+    const { hub } = makeHub({ workspaceDirectory: dirA })
+    const rec = recordingClient()
+    ;(hub as any).client = rec.client
+
+    await hub.openDirectoryBrowser()
+    const messageID = (hub as any).picker.get().messageID
+    await hub.pickerNavigate(messageID, dirB)
+    await hub.pickerChoose(messageID)
+    await hub.pickerCancel(messageID)
+
+    const card = JSON.stringify(rec.patched.at(-1)?.card)
+    expect(card).toContain(JSON.stringify(dirA).slice(1, -1))
+    expect(card).not.toContain(JSON.stringify(dirB).slice(1, -1))
+    expect(card).toContain("未做任何改动")
+  })
+
   test("旧卡片的操作不会作用于进行中的选择", async () => {
     const { hub } = makeHub()
     ;(hub as any).client = recordingClient().client
@@ -696,18 +713,23 @@ describe("工作区选择器", () => {
     expect(b.calls.sessionCreate).toHaveLength(1)
   })
 
-  test("选择超时会退出并提示，不产生改动", async () => {
-    const { hub, a } = makeHub()
+  test("选择超时会退出并提示，卡片只显示当前工作区", async () => {
+    const { hub, a } = makeHub({ workspaceDirectory: dirA })
     const rec = recordingClient()
     ;(hub as any).client = rec.client
 
     await hub.openDirectoryBrowser()
+    const messageID = (hub as any).picker.get().messageID
+    await hub.pickerNavigate(messageID, dirB)
     ;(hub as any).picker.update({}, Date.now() - 11 * 60_000)
     await (hub as any).reapInteractions()
 
     expect((hub as any).picker.get()).toBeUndefined()
     expect(a.calls.sessionCreate).toHaveLength(0)
     expect(rec.sentText.join()).toContain("已超时")
+    const card = JSON.stringify(rec.patched.at(-1)?.card)
+    expect(card).toContain(JSON.stringify(dirA).slice(1, -1))
+    expect(card).not.toContain(JSON.stringify(dirB).slice(1, -1))
   })
 })
 

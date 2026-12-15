@@ -129,6 +129,7 @@
 - 改卡动作必须等回调应答之后：飞书要求 patch 发生在回调响应之后，提前或并行调用会返回成功但卡片随即复原（用户看到 toast 成功、卡片纹丝不动，日志里也没有 patch 失败）。`bridge/actions.ts` 的 `afterRespond`（普通动作）与 `deferTarget`（换目录/换会话/换焦点）把改卡推到下一个宏任务，此时 WS 应答帧已写出；新增按钮只要会 patch 当前卡片，就得把改卡那一步交给这两个 helper，不能在 switch 里直接 `await`。
 - 门禁必须覆盖卡片路径：会换焦点、换工作区、新建会话的卡片按钮（`ACTION.focus` / `newSession` / `workspace`）与文本、指令一样受待处理交互限制，否则焦点会被悄悄换走。
 - 工作区/会话类失败只有一个出口 `Hub.reportTargetFailure()`：指令的 catch、卡片回调的 catch、选择器动作失败、焦点丢失事件都调它，统一发「⚠️ 需要重新选择」卡片。恢复按钮（`recover*`）在任何门禁下都放行，避免失败后无路可走。
+- 取消或超时收尾卡片展示的「工作区」必须是 `this.currentWorkspace()`（真实工作区），不能用 `PickerStore` 里的候选 `directory`；候选目录只用于日志和浏览过程。
 - 选择类卡片不要叠加消息：从工作区列表点「切换到」时，直接把列表卡片原地 patch 成确认卡片；确认成功后把同一张卡片冻结为工作区列表（当前项「✅ 已选择」、其余按钮 `disabled`、末尾补一行结果说明）。切换结果只靠状态卡回执（与 `/status` 同款），不要再发「工作区已就绪」之类的重复卡片。飞书按钮 `type` 没有绿色；工作区、会话、模型列表里的当前项统一用 `default` + `disabled` 置灰，不要再用 `primary_filled` 之类的强调按钮（已从 `ButtonType` 移除）。
 
 - 模型 API 的 429 等可重试错误通常只会触发 `session.retry.scheduled`（`error.status/message/response.body`、`attempt`、`at`、`retryAfterMs`），不会进 `session.execution.failed`；必须在收到该事件时同步登记重试状态与过程卡提示，再异步查会话信息发提醒，恢复事件先到时按 `outcome` 直接发「已恢复」，避免竞态把提醒卡卡在「重试中」。`session.step.failed` 也要把 `error` 写进过程卡。每轮执行只推送首次重试（受 `notifications.error` 控制），后续重试只更新过程卡；恢复/失败/取消都原地 patch 提醒卡，子会话继续按 `mirror.sessions` 过滤。
