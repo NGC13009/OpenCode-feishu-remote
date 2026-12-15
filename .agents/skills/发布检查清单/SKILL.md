@@ -10,7 +10,7 @@ description: 当推送 tag 之前必看。准备打 tag 或执行 git push --tag
 ## 发布前检查清单
 
 - [ ] **确认这次要发布的内容都已完成**：目标改动已提交，工作区相关文件干净（`git status --short` 里没有漏提交的发布文件）。
-- [ ] **版本号已更新**：`package.json` 的 `version` 改为新版本，遵循语义化版本；不能与 npm 上已发布的任何版本重复（用 `npm view opencode-feishu-remote versions --json` 确认）。
+- [ ] **版本号已更新**：`package.json` 的 `version` 改为新版本，遵循语义化版本；不能与 npm 上已发布的任何版本重复（用 `npm view opencode-feishu-remote versions --json` 确认）。**`package.json` 是插件版本号的唯一真相源**：运行日志、状态卡与 `/status` 展示的版本由 `src/version.ts` 直接读取 `package.json`，不要手工修改 `src/version.ts`，也不要新增其他硬编码版本号。
 - [ ] **CHANGELOG 已更新**：`CHANGELOG.md` 把 `[Unreleased]` 的内容整理到 `## [X.Y.Z] - YYYY-MM-DD` 标题下；如无变更内容则不要造条目。
 - [ ] **三处版本一致**：`package.json` 的 `version`、`CHANGELOG.md` 最新版本号、即将创建的 tag（`vX.Y.Z`）完全一致。workflow 会校验 tag 去掉 `v` 后与 `package.json` 一致，不一致会直接失败。
 - [ ] **本地检查通过**：至少跑过 `bun run typecheck` 与 `bun test`。CI 也会跑，但提前发现失败可以避免烧掉一个版本号。

@@ -42,7 +42,7 @@
 - `session.step.ended` / `step.failed` 的 `tokens`：`input` 是非缓存输入，`output` 是可见输出（不含 `reasoning`），`reasoning` 单独字段，`cache.read/write` 是缓存读写；真实总用量是这五项之和。因此生成速率用 `output + reasoning`，输入与缓存不能计入分子。历史数据可在 `~/.local/share/opencode/opencode.db` 的 `session_message.data.tokens` 核对。
 - 卡片里的「上下文 已用/上限」与 TUI 的 `contextUsage` 同口径：已用取最近一次 step 的五项 token 之和（input + output + reasoning + cache.read + cache.write），不跨步骤累加；上限来自 `ctx.model.list({ location })` 中同 `providerID`/`id` 的 `limit.context`，按 location + 模型缓存请求结果。不要退化成只算 prompt（input + cache），那会和 TUI 显示不一致。展示时一律用原始 token 数并按千位加逗号（`212,231/1,048,576`），不要做 k/M 换算；`formatContextSize` 是唯一出口，`formatTokens` 只用于普通 token 统计。
 - `session.execution.started` 每轮触发一次；一轮对话一张过程卡。上一轮已封口时必须新建卡片，不能复用旧消息：飞书里 patch 的消息停留在原位置，复用会让新一轮的卡片留在上一轮的位置，用户在聊天底部看不到动态卡片（表现为“只有结果卡”）。
-- OpenCode 版本从 `ctx.app.version` 读取；插件自身版本是 `src/version.ts` 的常量。
+- OpenCode 版本从 `ctx.app.version` 读取；插件自身版本单一真相源是 `package.json` 的 `version`，`src/version.ts` 直接读取它导出 `VERSION`，不要在别处硬编码版本号。
 - `Session.Info.time` 暴露 `busy`（本轮开始）、`idle`（最近一轮结束）、`viewed`（用户最后查看），配合 `outcome`（`succeeded`/`failed`/`interrupted`）可以复刻 TUI 的「已完成未读」圆点，不需要插件自己记录已读状态。
 - `session.list` 不传 `directory` 时按全局会话读取（`listWorkspaces` 依赖这一点发现工作区）；统计活跃情况时用 `parentID: null` 排除子会话。
 - `/sessions all` 走 `fetchSessionPage(page, true)`：不传 `directory`，翻页状态用 `directory === undefined` 区分“全部项目”。新增会话列表入口时不要丢掉这个参数，否则会把全局列表悄悄缩回当前工作区。
