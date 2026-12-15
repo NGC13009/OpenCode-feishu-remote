@@ -2085,6 +2085,10 @@ export class Hub {
   private async handleIncoming(message: IncomingMessage): Promise<void> {
     if (!this.state.enabled) return
     const config = this.getConfig()
+    if (!message.senderOpenID?.trim()) {
+      this.reportProblem("拒绝缺少发送者 open_id 的消息", "消息事件缺少 sender.sender_id.open_id，无法校验发送者身份，已拒绝处理。")
+      return
+    }
     if (!this.identityMatches(message)) {
       logWarn(`忽略非配置用户的消息（${message.senderOpenID ?? message.senderUserID ?? "unknown"}）`)
       return

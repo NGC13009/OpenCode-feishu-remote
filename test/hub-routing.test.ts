@@ -1190,6 +1190,28 @@ describe("身份与消息类型", () => {
     expect(b.calls.sessionPrompt).toHaveLength(0)
   })
 
+  test("消息缺少发送者 open_id 时直接拒绝并向飞书告警", async () => {
+    const { hub, b } = makeHub({ focusSessionID: "ses_b", receiverOpenId: "ou_owner" })
+    const rec = recordingClient()
+    ;(hub as any).client = rec.client
+    ;(hub as any).options = { receiverType: "email", receiverId: "me@example.com" }
+
+    await (hub as any).handleIncoming({
+      messageID: "om_1",
+      chatID: "oc_1",
+      chatType: "p2p",
+      messageType: "text",
+      text: "你好",
+      attachments: [],
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(b.calls.sessionPrompt).toHaveLength(0)
+    expect(hub.getState().lastChatId).toBeUndefined()
+    expect(rec.sentText.join()).toContain("飞书远程发生错误")
+    expect(rec.sentText.join()).toContain("sender.sender_id.open_id")
+  })
+
   test("未知消息类型给出明确提示而不是静默忽略", async () => {
     const { hub } = makeHub({ workspaceDirectory: dirB })
     const rec = recordingClient()
