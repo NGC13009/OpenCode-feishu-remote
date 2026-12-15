@@ -2,11 +2,17 @@
 
 本文件记录 opencode-feishu-remote 各版本的变更内容，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.3.1] - 2026-12-16
 
 ### 变更
 
 - 安装说明改用 `opencode plugin add opencode-feishu-remote@latest`，由 OpenCode V2 自动检查并更新插件。
+- 工作区列表改为按各目录最近会话的活跃时间倒序排列，相同时间按路径字典序兜底。
+- README 补充单用户私聊限制、更换接收者注意事项与快速开始中先与模型对话的安全提示。
+
+### 修复
+
+- 拒绝缺少发送者 `open_id` 的消息，并通过错误告警通道提示，避免无法校验发送者身份的消息被处理。
 
 ## [1.3.0] - 2026-12-15
 
