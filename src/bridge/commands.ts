@@ -2,6 +2,7 @@ import type { Hub } from "../hub"
 import type { IncomingMessage } from "../feishu/client"
 import type { CardOptionKey, MirrorScope } from "../state"
 import { MIRROR_SCOPE_LABELS } from "../state"
+import { BUILTIN_HELP } from "../help"
 import { commandEchoText, type CommandEcho } from "./format"
 import { errorMessage } from "../log"
 
@@ -18,29 +19,10 @@ interface BuiltinCommand {
 }
 
 /** 飞书内置指令与别名；别名与主名视为同一条指令，前缀匹配不会把二者判成冲突。 */
-const BUILTIN_COMMANDS: BuiltinCommand[] = [
-  { name: "status" },
-  { name: "help", aliases: ["commands"] },
-  { name: "sessions", aliases: ["session"] },
-  { name: "use" },
-  { name: "new" },
-  { name: "cd" },
-  { name: "ls" },
-  { name: "workspace" },
-  { name: "agent" },
-  { name: "model", aliases: ["models"] },
-  { name: "stop" },
-  { name: "cancel" },
-  { name: "card" },
-  { name: "push" },
-  { name: "history" },
-  { name: "alert", aliases: ["alerts"] },
-  { name: "compact" },
-  { name: "rename" },
-  { name: "remove", aliases: ["rm"] },
-  { name: "answer" },
-  { name: "oc" },
-]
+const BUILTIN_COMMANDS: BuiltinCommand[] = BUILTIN_HELP.map((command) => ({
+  name: command.name,
+  aliases: command.aliases,
+}))
 
 type CardMode = "on" | "off" | "auto"
 
@@ -405,7 +387,27 @@ export async function handleCommand(hub: Hub, raw: string, _message: IncomingMes
         return
       }
       case "help": {
-        await hub.sendHelp(echo)
+        const raw = arg.trim()
+        if (!raw) {
+          await hub.sendHelp(echo)
+          return
+        }
+        const token = raw.split(/\s+/)[0]!.replace(/^\/+/, "").toLowerCase()
+        if (!token) {
+          await reply(hub, echo, "用法：/help [指令名]")
+          return
+        }
+        const resolution = resolveCommandName(token, nativeCommands.map((command) => command.name))
+        if (resolution.status === "none") {
+          await reply(hub, echo, `未知指令：/${token}。发送 /help 查看全部指令。`)
+          return
+        }
+        if (resolution.status === "ambiguous") {
+          const candidates = resolution.candidates.map((name) => `/${name}`).join("、")
+          await reply(hub, echo, `指令 /${token} 匹配多个指令：${candidates}。请补全更多字符。`)
+          return
+        }
+        await hub.sendHelp(echo, resolution.match.name)
         return
       }
       case "oc": {

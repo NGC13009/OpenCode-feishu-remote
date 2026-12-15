@@ -989,3 +989,31 @@ describe("推送范围", () => {
     expect(text).toContain("📜 历史")
   })
 })
+
+describe("指令详情帮助", () => {
+  test("sendHelp 按详情目标发送内置指令说明卡", async () => {
+    const { hub, sent } = contextHub()
+    ;(hub as any).listCommands = async () => []
+
+    await hub.sendHelp({ name: "help", typed: "help" }, "card")
+
+    expect(sent).toHaveLength(1)
+    const text = JSON.stringify(sent[0]?.card)
+    expect(text).toContain("❓ /card")
+    expect(text).toContain("progress")
+    expect(text).toContain("auto")
+  })
+
+  test("sendHelp 对 OpenCode 指令发送名称、说明与 /oc 提示", async () => {
+    const { hub, sent } = contextHub()
+    ;(hub as any).listCommands = async () => [{ name: "review", description: "review changes" }]
+
+    await hub.sendHelp({ name: "help" }, "review")
+
+    expect(sent).toHaveLength(1)
+    const text = JSON.stringify(sent[0]?.card)
+    expect(text).toContain("❓ /review")
+    expect(text).toContain("review changes")
+    expect(text).toContain("/oc")
+  })
+})

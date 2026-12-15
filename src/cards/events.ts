@@ -5,6 +5,7 @@ import type { HistoryTurn } from "../history"
 import { paginateHistory } from "../history"
 import { formatSystemMemory, type SystemMemory } from "../system"
 import { commandEchoMarkdown, formatContextSize, formatUsageLine, oneLine, truncateHead, type CommandEcho, type UsageInfo } from "../bridge/format"
+import { BUILTIN_HELP, type BuiltinHelp } from "../help"
 import { MODEL_PAGE_SIZE, modelKey, modelPageCount, recentKeys, type ModelRef, type ModelSummary } from "../models"
 import { ACTION, focusButton } from "./actions"
 import { normalizeCardMarkdown, splitCardMarkdown } from "./card-markdown"
@@ -966,34 +967,70 @@ export function statusCard(input: {
   })
 }
 
+/** 单条指令的详情卡；总览与 `/help <指令名>` 共用同一套指令元数据。 */
+export function commandHelpCard(input: {
+  title: string
+  usage: string
+  aliases?: string[]
+  summary?: string
+  details: string[]
+  command?: CommandEcho
+}): Record<string, unknown> {
+  const elements: CardElement[] = [
+    ...commandEchoElements(input.command),
+    md(`**用法**：\`${input.usage}\``),
+  ]
+  if (input.aliases && input.aliases.length > 0) {
+    elements.push(md(`**别名**：${input.aliases.map((alias) => `\`/${alias}\``).join("、")}`))
+  }
+  const body = input.summary ? [input.summary, ...input.details] : input.details
+  elements.push(md(body.join("\n\n")))
+  return buildCard({
+    title: input.title,
+    template: COLORS.info,
+    elements,
+  })
+}
+
+/** 飞书内置指令的详情卡。 */
+export function builtinHelpCard(entry: BuiltinHelp, command?: CommandEcho): Record<string, unknown> {
+  return commandHelpCard({
+    title: `❓ ${entry.usage.split(/\s+/)[0] ?? `/${entry.name}`}`,
+    usage: entry.usage,
+    aliases: entry.aliases,
+    summary: entry.summary,
+    details: entry.details,
+    command,
+  })
+}
+
+/** 当前项目 OpenCode 服务端指令的详情卡。 */
+export function nativeHelpCard(
+  native: { name: string; description?: string },
+  command?: CommandEcho,
+): Record<string, unknown> {
+  return commandHelpCard({
+    title: `❓ /${native.name}`,
+    usage: `/${native.name} [参数]`,
+    details: [
+      native.description
+        ? `**说明**：${native.description}`
+        : "当前项目提供的 OpenCode 服务端指令。",
+      "由 OpenCode 执行；与飞书内置指令同名时，用 `/oc " + native.name + " [参数]` 强制走服务端指令。",
+    ],
+    command,
+  })
+}
+
 export function helpCard(
   nativeCommands: { name: string; description?: string }[] = [],
   command?: CommandEcho,
 ): Record<string, unknown> {
-  const commands = [
-    ["/status", "查看状态"],
-    ["/sessions [all] [页码]", "会话列表（默认当前工作区，/session all 为全部项目）"],
-    ["/use <序号|ID>", "切换焦点会话"],
-    ["/new [标题]", "新建会话"],
-    ["/cd <路径>", "浏览该路径并确认工作区（不直接新建会话）"],
-    ["/ls [路径]", "浏览目录，确认后才打开工作区或新建会话"],
-    ["/workspace [序号|路径|add 路径]", "工作区"],
-    ["/agent [plan|build]", "切换 agent"],
-    ["/model [provider/model|序号]", "列出可用模型（最近使用优先），或按名称、provider/model、序号切换；别名 /models"],
-    ["/stop", "中断执行：停止所有生成与工具调用，等价于 TUI 中连按两次 Esc，停掉当前会话的所有操作"],
-    ["/cancel", "出现权限批准请求或提问时使用：取消 AI 的这个请求，并让它尝试继续处理"],
-    ["/compact", "压缩上下文"],
-    ["/card [项] [on|off|auto]", "过程卡、思考/执行内容与自动展开开关；不带参数查看当前状态"],
-    ["/push [focus|root|all|auto]", "推送范围：仅焦点、所有根会话或全部会话；auto 恢复行为配置"],
-    ["/history", "列出焦点会话的历史轮次摘要；过长时拆分多张卡片"],
-    ["/alert [on|off]", "将运行时错误/警告投递到飞书（状态文件保存，默认开启）"],
-    ["/rename <标题>", "重命名会话"],
-    ["/remove", "删除当前焦点会话并清空焦点（别名 /rm）"],
-    ["/answer <key> <value>", "回答问题"],
-    ["/oc <指令> [参数]", "执行 OpenCode 指令"],
+  const lines = BUILTIN_HELP.map((item) => `- \`${item.usage}\` — ${item.summary}`)
+  const elements: CardElement[] = [
+    ...commandEchoElements(command),
+    md("发送 `/help <指令名>` 查看单条指令的详细说明。\n\n**飞书指令**\n\n" + lines.join("\n")),
   ]
-  const lines = commands.map(([command, description]) => `- \`${command}\` — ${description}`)
-  const elements: CardElement[] = [...commandEchoElements(command), md("**飞书指令**\n\n" + lines.join("\n"))]
 
   if (nativeCommands.length > 0) {
     const nativeLines = nativeCommands.map(

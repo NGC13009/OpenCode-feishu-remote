@@ -23,11 +23,13 @@ import { ErrorAlertNotifier } from "./alerts"
 import { ProgressCard } from "./cards/progress"
 import {
   assistantContextCards,
+  builtinHelpCard,
   cancelledCard,
   directoryBrowserCard,
   errorCard,
   helpCard,
   historyCards,
+  nativeHelpCard,
   modelsCard,
   permissionCard,
   planCard,
@@ -58,6 +60,7 @@ import {
 } from "./models"
 import { handleCardAction, toast } from "./bridge/actions"
 import { handleCommand, parseCommand, resolveCommandName } from "./bridge/commands"
+import { BUILTIN_HELP } from "./help"
 import { commandEchoText, type CommandEcho } from "./bridge/format"
 import { collectHistory, type HistoryTurn } from "./history"
 import { summarizeActivity, type ActivityStats } from "./activity"
@@ -3483,9 +3486,28 @@ export class Hub {
     await this.sendCard(workspacesCard({ workspaces, current: this.state.workspaceDirectory, command }))
   }
 
-  async sendHelp(command?: CommandEcho): Promise<void> {
+  async sendHelp(command?: CommandEcho, topic?: string): Promise<void> {
     const native = await this.listCommands()
-    await this.sendCard(helpCard(native, command))
+    if (!topic) {
+      await this.sendCard(helpCard(native, command))
+      return
+    }
+    const builtin = BUILTIN_HELP.find(
+      (entry) => entry.name === topic || entry.aliases?.includes(topic),
+    )
+    if (builtin) {
+      await this.sendCard(builtinHelpCard(builtin, command))
+      return
+    }
+    const nativeCommand = native.find(
+      (entry) => entry.name === topic || entry.name.toLowerCase() === topic.toLowerCase(),
+    )
+    if (nativeCommand) {
+      await this.sendCard(nativeHelpCard(nativeCommand, command))
+      return
+    }
+    const text = `未知指令：/${topic}。发送 /help 查看全部指令。`
+    await this.sendText(command ? `${commandEchoText(command)}\n\n${text}` : text)
   }
 
   /** 当前焦点会话的历史轮次摘要；超长时按 result.maxChars 拆成多张带页码的卡片。 */

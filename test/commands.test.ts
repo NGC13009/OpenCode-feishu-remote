@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { handleCommand } from "../src/bridge/commands"
-import { helpCard } from "../src/cards/events"
+import { builtinHelpCard, helpCard, nativeHelpCard } from "../src/cards/events"
+import { BUILTIN_HELP } from "../src/help"
 import type { Hub } from "../src/hub"
 
 interface Calls {
@@ -8,6 +9,7 @@ interface Calls {
   commands: { name: string; text: string }[]
   help: number
   helpCommands: unknown[]
+  helpTopics: (string | undefined)[]
   statuses: unknown[]
   sessionEchoes: unknown[]
   focus: string[]
@@ -24,7 +26,7 @@ interface Calls {
 }
 
 function fakeHub(native: string[] = ["review", "init"]) {
-  const calls: Calls = { replies: [], commands: [], help: 0, helpCommands: [], statuses: [], sessionEchoes: [], focus: [], directories: [], browsed: [], pages: [], cardModes: [], pushModes: [], histories: [], alertModes: [], failures: [], removals: 0, models: [] }
+  const calls: Calls = { replies: [], commands: [], help: 0, helpCommands: [], helpTopics: [], statuses: [], sessionEchoes: [], focus: [], directories: [], browsed: [], pages: [], cardModes: [], pushModes: [], histories: [], alertModes: [], failures: [], removals: 0, models: [] }
   const cardOptions: Record<string, { value: boolean; overridden: boolean }> = {
     progress: { value: true, overridden: false },
     thinking: { value: false, overridden: true },
@@ -41,9 +43,10 @@ function fakeHub(native: string[] = ["review", "init"]) {
     reportTargetFailure: async (input: { reason: string; detail?: string; command?: unknown }) => {
       calls.failures.push(input)
     },
-    sendHelp: async (command?: unknown) => {
+    sendHelp: async (command?: unknown, topic?: string) => {
       calls.help += 1
       calls.helpCommands.push(command)
+      calls.helpTopics.push(topic)
     },
     runCommand: async (name: string, text: string) => {
       calls.commands.push({ name, text })
@@ -135,10 +138,32 @@ describe("飞书指令路由", () => {
     expect(calls.replies).toEqual(["已执行 /cancel\n\n已取消 1 个待处理交互。"])
   })
 
-  test("/help 发送帮助卡片", async () => {
+  test("/help 不带参数发送总览帮助卡片", async () => {
     const { hub, calls } = fakeHub()
     await handleCommand(hub, "/help", message)
     expect(calls.help).toBe(1)
+    expect(calls.helpTopics).toEqual([undefined])
+  })
+
+  test("/help <指令名> 进入对应指令的详情，并支持别名与唯一前缀", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/help card", message)
+    await handleCommand(hub, "/help /alerts", message)
+    await handleCommand(hub, "/help ale", message)
+    await handleCommand(hub, "/hel review", message)
+    expect(calls.helpTopics).toEqual(["card", "alert", "alert", "review"])
+    expect(calls.replies).toHaveLength(0)
+  })
+
+  test("/help 未知指令或歧义前缀只回复提示或候选", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/help nope", message)
+    await handleCommand(hub, "/help s", message)
+    expect(calls.help).toBe(0)
+    expect(calls.replies[0]).toContain("未知指令：/nope")
+    expect(calls.replies[1]).toContain("匹配多个指令")
+    expect(calls.replies[1]).toContain("/status")
+    expect(calls.replies[1]).toContain("/sessions")
   })
 
   test("未知指令在 OpenCode 指令列表中存在时直接执行", async () => {
@@ -507,5 +532,35 @@ describe("帮助卡片", () => {
   test("没有 OpenCode 指令时给出说明", () => {
     const text = JSON.stringify(helpCard([]))
     expect(text).toContain("没有可用的服务端 OpenCode 指令")
+  })
+
+  test("指令详情卡说明 /card 的全部可设项与 auto 语义", () => {
+    const card = BUILTIN_HELP.find((entry) => entry.name === "card")
+    expect(card).toBeDefined()
+    const text = JSON.stringify(builtinHelpCard(card!))
+    expect(text).toContain("progress")
+    expect(text).toContain("thinking")
+    expect(text).toContain("tools")
+    expect(text).toContain("thinkingExpanded")
+    expect(text).toContain("toolsExpanded")
+    expect(text).toContain("状态文件")
+    expect(text).toContain("auto")
+    expect(text).toContain("reasoningCollapseOnFinish")
+  })
+
+  test("指令详情卡说明 /alert 与执行错误卡、通知开关的区别", () => {
+    const card = BUILTIN_HELP.find((entry) => entry.name === "alert")
+    expect(card).toBeDefined()
+    const text = JSON.stringify(builtinHelpCard(card!))
+    expect(text).toContain("alertErrors")
+    expect(text).toContain("notifications.error")
+    expect(text).toContain("没有 `auto`")
+  })
+
+  test("OpenCode 指令详情卡列出说明与 /oc 入口", () => {
+    const text = JSON.stringify(nativeHelpCard({ name: "review", description: "review changes" }))
+    expect(text).toContain("/review")
+    expect(text).toContain("review changes")
+    expect(text).toContain("/oc")
   })
 })
