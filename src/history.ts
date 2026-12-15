@@ -52,9 +52,12 @@ function renderTurn(turn: HistoryTurn, index: number): string {
   ].join("\n\n")
 }
 
+/** 同一页内相邻轮次之间的分隔线。 */
+const TURN_SEPARATOR = "\n\n---\n\n"
+
 /**
  * 按页宽把轮次摘要装箱；单轮超过一页时在页内切开，并在续页标注轮次。
- * 返回的字符串只包含正文，页码由卡片构造器补充。
+ * 同页相邻轮次之间插入分隔线，轮次跨页时不补。返回的字符串只包含正文，页码由卡片构造器补充。
  */
 export function paginateHistory(turns: readonly HistoryTurn[], pageSize: number): string[] {
   const limit = Math.max(100, Math.floor(pageSize))
@@ -70,8 +73,8 @@ export function paginateHistory(turns: readonly HistoryTurn[], pageSize: number)
       current = block
       return
     }
-    if (current.length + 2 + block.length <= limit) {
-      current = `${current}\n\n${block}`
+    if (current.length + TURN_SEPARATOR.length + block.length <= limit) {
+      current = `${current}${TURN_SEPARATOR}${block}`
       return
     }
     flush()

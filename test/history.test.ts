@@ -47,6 +47,16 @@ describe("历史轮次摘要", () => {
     expect(turns).toEqual([{ user: "", assistant: ["直接产生的回答"] }])
   })
 
+  test("同一页内的多轮之间插入分隔线", () => {
+    const pages = paginateHistory([
+      { user: "第一问", assistant: ["第一答"] },
+      { user: "第二问", assistant: ["第二答"] },
+    ], 2000)
+    expect(pages).toHaveLength(1)
+    expect(pages[0]).toContain("第一答\n\n---\n\n**第 2 轮**")
+    expect(pages[0]!.startsWith("---")).toBe(false)
+  })
+
   test("单轮过长时在页内切开，并在续页标注轮次", () => {
     const pages = paginateHistory([
       { user: "长问题".repeat(60), assistant: ["长回答".repeat(60)] },
@@ -73,6 +83,7 @@ describe("历史卡片", () => {
     })
 
     expect(cards.length).toBeGreaterThan(1)
+    expect(cardText(cards[0]!)).not.toContain("第 2 轮")
     cards.forEach((card, index) => {
       expect(cardText(card)).toContain(`历史 ${index + 1}/${cards.length}`)
       expect(cardText(card)).toContain(`第 ${index + 1} / ${cards.length} 页`)
