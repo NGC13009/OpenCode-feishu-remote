@@ -34,6 +34,38 @@
 - ⌨️ 定义了很多斜杠指令完成常见的需求，可使用`/help`查看能力。
 - ⏸ 可随时在TUI中使能或关闭该插件，以便于在不使用的时候断开与飞书的连接，避免多余的提醒或不必要的信息泄露到飞书中。
 
+插件运行在 OpenCode V2 的 server 进程内，把飞书当作与本地 TUI 平级的另一个客户端，两者共享同一个 server 与同一批会话。
+
+```mermaid
+flowchart LR
+    subgraph Feishu["飞书"]
+        FC["飞书客户端<br/>手机 / 电脑"]
+        FS["飞书开放平台<br/>长连接 · 消息与卡片 API"]
+    end
+
+    subgraph OpenCode["本机 OpenCode V2"]
+        direction TB
+        TUI["本地 TUI<br/>侧栏状态 / 开关"]
+        subgraph Plugin["opencode-feishu-remote 插件"]
+            Client["飞书接入<br/>WS 长连接 · 消息收发<br/>用户鉴权/TLS加密"]
+            Hub["桥接核心 Hub<br/>事件镜像 · 指令 · 卡片流转"]
+            Cards["卡片构造<br/>过程 / 结果 / 权限 / 提问"]
+            Interaction["交互与选择状态<br/>权限 · 提问 · 目录选择"]
+        end
+        Server["OpenCode server<br/>会话 · 模型 · 工具 · 权限"]
+    end
+
+    FC <-->|"消息 / 卡片点击"| FS
+    FS <-->|"WebSocket 长连接"| Client
+    TUI <-->|"RPC · 事件"| Hub
+    Client <--> Hub
+    Hub <--> Cards
+    Hub <--> Interaction
+    Hub <-->|"session 事件 / RPC"| Server
+```
+
+飞书客户端与 OpenCode 端之间不需要公网地址或内网穿透，插件主动向飞书开放平台建立长连接。
+
 ## 快速开始
 
 ### 环境要求
@@ -163,6 +195,88 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 如果发现问题或者bug，或者希望增加功能特性，请提issue。当然，作者也鼓励大家提供PR。
 
 ## 详细介绍
+
+### 典型使用场景
+
+```mermaid
+flowchart TD
+    A["离开工位：外出健身 / 买奶茶"] --> B["手机飞书发消息给机器人"]
+    B --> C["OpenCode 在电脑上执行<br/>飞书过程卡静默刷新"]
+    C --> D{"需要批准或回答?"}
+    D -->|"是"| E["权限卡 / 提问卡单独通知"]
+    E --> F["手机上点击允许或提交回答"]
+    F --> C
+    D -->|"否"| G["本轮结束：收到绿色结果卡或橙色计划卡"]
+    G --> H{"还要继续吗?"}
+    H -->|"是"| B
+    H -->|"否"| I["回到电脑打开 TUI<br/>会话与状态完全一致"]
+```
+
+> 整个过程里，执行过程收敛在同一张过程卡，只有真正需要你注意的权限、提问和结果才会单独提醒。
+
+### 交互时序
+
+#### 一轮对话与权限批准
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as 用户（飞书客户端）
+    participant FS as 飞书开放平台
+    participant Hub as 插件 Hub
+    participant OC as OpenCode server
+
+    User->>FS: 发送普通文本 / 图片 / 文件
+    FS-->>Hub: im.message.receive_v1 事件
+    Hub->>FS: 给原消息添加「处理中」表情
+    Hub->>OC: 向焦点会话提交消息
+    OC-->>Hub: session.execution.started
+    Hub->>FS: 发送过程卡（⏳ 运行中）
+    loop 执行步骤
+        OC-->>Hub: 思考 / 工具事件
+        Hub->>FS: 节流刷新同一张过程卡
+    end
+    alt 需要权限或回答
+        OC-->>Hub: permission.asked / question.asked
+        Hub->>FS: 发送紫色权限卡 / 黄色提问卡
+        User->>FS: 点击允许一次 / 提交回答
+        FS-->>Hub: card.action.trigger 回调
+        Hub->>OC: 回复权限或表单
+    end
+    OC-->>Hub: 本轮结束
+    Hub->>FS: 过程卡封口（🟢 已完成）
+    Hub->>FS: 发送绿色结果卡
+    Hub->>FS: 移除原消息上的处理中表情
+```
+
+#### 工作区与会话选择
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as 用户（飞书客户端）
+    participant Hub as 插件 Hub
+    participant Picker as 选择器状态
+    participant OC as OpenCode server
+
+    User->>Hub: /ls 或 /workspace
+    Hub->>Picker: 登记候选目录与卡片消息
+    Hub-->>User: 目录浏览器 / 工作区列表卡片
+    User->>Hub: 点击「下一步：确认此目录」
+    Hub->>Picker: 校验卡片归属并更新阶段
+    Hub-->>User: 原位刷新为确认卡片（列出该目录会话）
+    alt 浏览期间的其他输入
+        User->>Hub: 普通消息 / 其他指令 / 其他卡片按钮
+        Hub-->>User: 拒绝并提示先完成或 /cancel
+    end
+    User->>Hub: 「新建会话并打开」或选择已有会话
+    Hub->>Picker: 校验并结束选择
+    Hub->>OC: 确认后创建或打开会话
+    OC-->>Hub: 会话信息与所属目录
+    Hub-->>User: 补发「ℹ️ 状态」卡片
+```
+
+> 浏览和翻页都不产生副作用，只有二次确认后才会真正切换工作区或创建会话。
 
 ### 行为配置
 
