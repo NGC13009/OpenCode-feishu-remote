@@ -40,12 +40,15 @@ export interface RemoteState {
   thinkingExpanded?: boolean
   /** 运行中执行面板是否展开；未设置时跟随行为配置。 */
   toolsExpanded?: boolean
+  /** 是否将运行时错误/警告投递到飞书；缺省开启。 */
+  alertErrors?: boolean
   updatedAt: number
 }
 
 export const DEFAULT_STATE: RemoteState = {
   schemaVersion: 1,
   enabled: true,
+  alertErrors: true,
   workspaces: [],
   updatedAt: 0,
 }
@@ -79,6 +82,7 @@ function normalize(raw: unknown): RemoteState {
     tools: optionalBool("tools"),
     thinkingExpanded: optionalBool("thinkingExpanded"),
     toolsExpanded: optionalBool("toolsExpanded"),
+    alertErrors: optionalBool("alertErrors") ?? true,
     workspaces: [...new Set(workspaces)],
     updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
   }

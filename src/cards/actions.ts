@@ -28,6 +28,7 @@ export const ACTION = {
   agent: "agent",
   help: "help",
   cancel: "cancel",
+  resendImages: "ri",
 } as const
 
 /** 目录选择器自己的动作；选择期间只放行这些回调，避免指令落到未知目标。 */

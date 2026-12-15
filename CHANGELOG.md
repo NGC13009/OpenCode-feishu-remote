@@ -4,6 +4,27 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
+### 新增
+
+- `/alert [on|off]` 指令：将运行时错误/警告投递到飞书；开关保存在状态文件的 `alertErrors` 字段，默认开启，支持中文别名与唯一前缀。
+- 本地图片自动内嵌：结果卡、计划卡、历史卡、AI 回复卡与交互卡附带正文会尝试上传会话工作区内的本地图片并替换为真实 `image_key`，按路径与文件状态缓存并支持并发去重。
+- 缺失图片提示：无法内嵌的图片保留占位符，卡片末尾给出分隔线、路径与原因清单，以及「让 AI 重新发送图片」快捷回复按钮；按钮以用户口吻请求模型用 `send_feishu` 重新投递。
+- 卡片发送失败自动降级为清洗后的富文本或纯文本，并保留飞书 `code/msg/ext` 错误原因；历史卡单页失败不再中断后续页。
+- 运行时错误/警告默认投递到飞书，按“场景 + 错误摘要”冷却去重并独立限速；告警发送失败不会递归告警。
+
+### 修复
+
+- 卡片 Markdown 中的本地路径或 URL 图片语法不再导致飞书拒绝整张卡片：统一清洗所有卡片与富文本，保护代码块与行内代码，图片 key 失效时清缓存并去图重试。
+- 飞书接口错误不再只记录 HTTP 400，日志与用户提示保留响应体中的具体 `code`、`msg`、`ext`。
+- 修复本地图片因路径格式、大小、格式、工作区边界或数量上限无法内嵌时的静默丢失问题。
+
+### 变更
+
+- `/status` 与 `/help` 展示错误提醒开关与 `/alert` 指令，状态文件新增 `alertErrors` 字段。
+- 卡片降级文本提示改为明确说明卡片包含无效内容、降级文本可能缺失，并提示反馈 issue 与完整报错。
+
 ## [1.1.1] - 2026-12-14
 
 ### 新增
@@ -45,7 +66,8 @@
 - 面向 OpenCode V2，开发基线为 `v2.5.1`。
 - 镜像不按工作区过滤：本地与其他项目的操作同样会推送到飞书，工作区只决定新建会话与 `/sessions` 列表范围。
 
-[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/NGC13009/OpenCode-feishu-remote/releases/tag/v1.0.0

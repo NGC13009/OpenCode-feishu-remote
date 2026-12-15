@@ -17,13 +17,14 @@ interface Calls {
   cardModes: { key: string; mode: string }[]
   pushModes: string[]
   histories: unknown[]
+  alertModes: boolean[]
   failures: { reason: string; detail?: string; command?: unknown }[]
   removals: number
   models: { page: number; command?: unknown }[]
 }
 
 function fakeHub(native: string[] = ["review", "init"]) {
-  const calls: Calls = { replies: [], commands: [], help: 0, helpCommands: [], statuses: [], sessionEchoes: [], focus: [], directories: [], browsed: [], pages: [], cardModes: [], pushModes: [], histories: [], failures: [], removals: 0, models: [] }
+  const calls: Calls = { replies: [], commands: [], help: 0, helpCommands: [], statuses: [], sessionEchoes: [], focus: [], directories: [], browsed: [], pages: [], cardModes: [], pushModes: [], histories: [], alertModes: [], failures: [], removals: 0, models: [] }
   const cardOptions: Record<string, { value: boolean; overridden: boolean }> = {
     progress: { value: true, overridden: false },
     thinking: { value: false, overridden: true },
@@ -32,6 +33,7 @@ function fakeHub(native: string[] = ["review", "init"]) {
     toolsExpanded: { value: true, overridden: false },
   }
   let pushScope: { value: "focus" | "root" | "all"; overridden: boolean } = { value: "root", overridden: false }
+  let errorAlerts = true
   const hub = {
     sendText: async (text: string) => {
       calls.replies.push(text)
@@ -78,6 +80,11 @@ function fakeHub(native: string[] = ["review", "init"]) {
     },
     sendHistory: async (command?: unknown) => {
       calls.histories.push(command)
+    },
+    errorAlerts: () => errorAlerts,
+    setErrorAlerts: (enabled: boolean) => {
+      errorAlerts = enabled
+      calls.alertModes.push(enabled)
     },
     rename: async () => {},
     removeFocusSession: async () => {
@@ -440,6 +447,49 @@ describe("飞书指令路由", () => {
   })
 })
 
+describe("/alert 错误提醒开关", () => {
+  test("不带参数显示当前状态与用法", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/alert", message)
+    expect(calls.replies).toHaveLength(1)
+    expect(calls.replies[0]).toContain("错误/警告提醒：已开启")
+    expect(calls.replies[0]).toContain("用法：/alert [on|off]")
+  })
+
+  test("关闭与开启都写入状态并回显", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/alert off", message)
+    expect(calls.alertModes).toEqual([false])
+    expect(calls.replies.at(-1)).toContain("错误/警告提醒：已关闭")
+
+    await handleCommand(hub, "/alert on", message)
+    expect(calls.alertModes).toEqual([false, true])
+    expect(calls.replies.at(-1)).toContain("错误/警告提醒：已开启")
+  })
+
+  test("支持中文别名与唯一前缀", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/alert 关", message)
+    await handleCommand(hub, "/alert 开启", message)
+    expect(calls.alertModes).toEqual([false, true])
+  })
+
+  test("别名 alerts 与唯一前缀都命中同一条指令", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/alerts off", message)
+    await handleCommand(hub, "/ale on", message)
+    expect(calls.alertModes).toEqual([false, true])
+  })
+
+  test("非法参数给出用法不修改状态", async () => {
+    const { hub, calls } = fakeHub()
+    await handleCommand(hub, "/alert maybe", message)
+    expect(calls.alertModes).toHaveLength(0)
+    expect(calls.replies.at(-1)).toContain("未知的开关值：maybe")
+    expect(calls.replies.at(-1)).toContain("用法：/alert [on|off]")
+  })
+})
+
 describe("帮助卡片", () => {
   test("列出飞书指令与 OpenCode 指令", () => {
     const card = helpCard([{ name: "review", description: "review changes" }, { name: "init" }])
@@ -447,6 +497,7 @@ describe("帮助卡片", () => {
     expect(text).not.toContain("/on")
     expect(text).not.toContain("/off")
     expect(text).toContain("/status")
+    expect(text).toContain("/alert [on|off]")
     expect(text).toContain("/oc")
     expect(text).toContain("/review")
     expect(text).toContain("review changes")

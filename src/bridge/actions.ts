@@ -275,6 +275,25 @@ export async function handleCardAction(hub: Hub, action: IncomingCardAction): Pr
       return toast("info", message)
     }
 
+    case ACTION.resendImages: {
+      const sessionID = str(value.sid)
+      const paths = Array.isArray(value.paths)
+        ? value.paths.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : []
+      if (!sessionID || paths.length === 0) return toast("error", "缺少图片信息")
+      const messageID = action.messageID
+      afterRespond(
+        async () => {
+          const result = await hub.requestResendImages(sessionID, paths, messageID)
+          if (!result.ok || !result.cardUpdated) await hub.sendText(result.message)
+        },
+        async (error) => {
+          await hub.sendText(`重新发送图片请求失败：${errorMessage(error)}`)
+        },
+      )
+      return toast("info", "正在请求 AI 重新发送图片…")
+    }
+
     default:
       return toast("info", "未知操作")
   }

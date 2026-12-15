@@ -14,8 +14,12 @@ import { PickerStore } from "./picker"
 import { FeishuClient, fileSize, isImagePath, type IncomingCardAction, type IncomingMessage } from "./feishu/client"
 import { Sender } from "./feishu/sender"
 import { Reactions } from "./feishu/reactions"
-import { focusButton, isPickerAction, isRecoveryAction, isTargetChangeAction } from "./cards/actions"
+import { ACTION, focusButton, isPickerAction, isRecoveryAction, isTargetChangeAction } from "./cards/actions"
 import { buildCard, sessionCardTitle, sessionFooter } from "./cards/schema"
+import { sanitizeCard, sanitizeMarkdownImages, markdownInlineCode } from "./cards/markdown-images"
+import { cardToMarkdown } from "./cards/fallback"
+import { CardImageStore, type OmittedImage, type PreparedCardImages } from "./card-images"
+import { ErrorAlertNotifier } from "./alerts"
 import { ProgressCard } from "./cards/progress"
 import {
   assistantContextCards,
@@ -55,7 +59,7 @@ import {
 import { handleCardAction, toast } from "./bridge/actions"
 import { handleCommand, parseCommand, resolveCommandName } from "./bridge/commands"
 import { commandEchoText, type CommandEcho } from "./bridge/format"
-import { collectHistory } from "./history"
+import { collectHistory, type HistoryTurn } from "./history"
 import { summarizeActivity, type ActivityStats } from "./activity"
 import { readSystemMemory } from "./system"
 import { errorMessage, logError, logInfo, logWarn } from "./log"
@@ -226,10 +230,28 @@ export class Hub {
   private options?: PluginOptions
   private client?: FeishuClient
   private readonly sender = new Sender()
+  /** 告警独立限速，避免错误提示占用正常消息的发送槽位。 */
+  private readonly alertSender = new Sender()
   private readonly reactions = new Reactions({
     add: (messageID, emoji) => this.addMessageReaction(messageID, emoji),
     remove: (messageID, reactionID) => this.removeMessageReaction(messageID, reactionID),
   })
+  private readonly cardImages = new CardImageStore({
+    uploadImage: async (path) => {
+      if (!this.client) throw new Error("飞书客户端未连接")
+      return this.client.uploadImage(path)
+    },
+  })
+  private readonly alertNotifier = new ErrorAlertNotifier({
+    enabled: () => this.errorAlertsEnabled(),
+    send: async (text) => {
+      if (!this.client) throw new Error("飞书客户端未连接")
+      const uuid = randomUUID()
+      await this.alertSender.enqueue(() => this.client!.sendText(text, uuid), "alert")
+    },
+  })
+  private readonly resendInFlight = new Set<string>()
+  private readonly resendCards = new Map<string, Record<string, unknown>>()
   private state: RemoteState = readState()
   private phase: ConnectionPhase = "off"
   private appVersion?: string
@@ -349,6 +371,7 @@ export class Hub {
         onCardAction: (action) => this.handleCardAction(action),
         onState: (state, error) => this.handleConnectionState(state, error),
         onChat: (chatID) => this.persist({ lastChatId: chatID }),
+        onError: (scene, error) => this.reportProblem(scene, error),
       })
       logInfo(`v${VERSION} 已加载（${parsed.options.appId}，凭据文件：${parsed.path}）`)
       if (this.state.enabled) void this.enable()
@@ -387,7 +410,7 @@ export class Hub {
         void this.dispatch(event as unknown as PluginEvent)
       }
     } catch (error) {
-      if (!signal.aborted) logWarn("OpenCode 事件订阅中断", errorMessage(error))
+      if (!signal.aborted) this.reportProblem("OpenCode 事件订阅中断", error)
     }
   }
 
@@ -412,6 +435,9 @@ export class Hub {
     }
     this.progress.clear()
     this.dirty.clear()
+    this.resendInFlight.clear()
+    this.resendCards.clear()
+    this.cardImages.clear()
     this.options = undefined
     this.rpcEmitters.clear()
     const current = registry()
@@ -424,7 +450,7 @@ export class Hub {
   /** 行为配置 + 状态文件里的过程卡开关覆盖。 */
   getConfig(): RemoteConfig {
     const result = readConfig()
-    if (result.error) logWarn(`行为配置读取失败，使用默认值：${result.path}`, result.error)
+    if (result.error) this.reportProblem(`行为配置读取失败，使用默认值：${result.path}`, result.error)
     const mirror = { ...result.config.mirror }
     if (this.state.mirrorSessions) mirror.sessions = this.state.mirrorSessions
     if (typeof this.state.thinking === "boolean") mirror.reasoning = this.state.thinking
@@ -466,6 +492,20 @@ export class Hub {
     for (const [id, entry] of this.progress) {
       if (!entry.suppressed) this.dirty.add(id)
     }
+  }
+
+  /** 是否将运行时错误/警告投递到飞书；默认开启。 */
+  errorAlertsEnabled(): boolean {
+    return this.state.alertErrors !== false
+  }
+
+  errorAlerts(): boolean {
+    return this.errorAlertsEnabled()
+  }
+
+  /** 写入状态文件并立即生效。 */
+  setErrorAlerts(enabled: boolean): void {
+    this.persist({ alertErrors: enabled })
   }
 
   /** 当前推送范围与覆盖来源；overridden 为 false 表示跟随行为配置。 */
@@ -722,7 +762,7 @@ export class Hub {
       this.rpcEmitters.set(key, { ctx, emit })
       logInfo(`TUI RPC 已注册：${key}`)
     } catch (error) {
-      logWarn(`注册 TUI RPC 失败：${key}`, errorMessage(error))
+      this.reportProblem(`注册 TUI RPC 失败：${key}`, error)
     } finally {
       this.rpcPending.delete(key)
     }
@@ -759,7 +799,7 @@ export class Hub {
         editor.add({
           name: "send_feishu",
           description:
-            "把一段文字、文件或图片发送到用户的飞书。files 使用相对于当前会话目录的路径；相对路径与绝对路径都必须在项目目录内。",
+            "把一段文字、文件或图片发送到用户的飞书。files 使用相对于当前会话目录的路径；相对路径与绝对路径都必须在项目目录内。飞书卡片不渲染本地路径图片，需要让用户在飞书看到图片或文件时请调用本工具投递。",
           input: {
             type: "object",
             properties: {
@@ -786,7 +826,7 @@ export class Hub {
       // transform 注册后立即重算一次，保证“先加载、后凭据可用”的 location 也能拿到工具。
       await ctx.tool.reload()
     } catch (error) {
-      logWarn("注册飞书发送工具失败", errorMessage(error))
+      this.reportProblem("注册飞书发送工具失败", error)
     }
   }
 
@@ -795,7 +835,7 @@ export class Hub {
     for (const ctx of this.locations.all()) {
       void ctx.tool
         .reload()
-        .catch((error) => logWarn(`刷新工具列表失败（${ctx.location?.directory ?? "?"}）`, errorMessage(error)))
+        .catch((error) => this.reportProblem(`刷新工具列表失败（${ctx.location?.directory ?? "?"}）`, error))
     }
   }
 
@@ -885,7 +925,7 @@ export class Hub {
       try {
         entry.emit(snapshot)
       } catch (error) {
-        logWarn("广播状态失败", errorMessage(error))
+        this.reportProblem("广播状态失败", error)
       }
     }
   }
@@ -895,7 +935,7 @@ export class Hub {
     try {
       writeState(this.state)
     } catch (error) {
-      logWarn("写入状态文件失败", errorMessage(error))
+      this.reportProblem("写入状态文件失败", error)
     }
   }
 
@@ -1054,7 +1094,7 @@ export class Hub {
           break
       }
     } catch (error) {
-      logWarn(`处理事件 ${event.type} 失败`, errorMessage(error))
+      this.reportProblem(`处理事件 ${event.type} 失败`, error, { directory: event.location?.directory })
     }
   }
 
@@ -1094,11 +1134,18 @@ export class Hub {
     isFocus: boolean
     config: RemoteConfig
     directory?: string
-  }): Promise<{ text?: string; separate: boolean; delivered: boolean; end: number }> {
+  }): Promise<{ text?: string; omittedImages?: OmittedImage[]; separate: boolean; delivered: boolean; end: number }> {
     const context = this.assistantContext(input.sessionID)
     if (!context.text) return { separate: false, delivered: false, end: context.end }
-    if (context.text.length <= CONTEXT_INLINE_MAX_CHARS) {
-      return { text: context.text, separate: false, delivered: false, end: context.end }
+    const prepared = await this.prepareImages(context.text, input.directory)
+    if (prepared.markdown.length <= CONTEXT_INLINE_MAX_CHARS) {
+      return {
+        text: prepared.markdown,
+        omittedImages: prepared.omitted,
+        separate: false,
+        delivered: false,
+        end: context.end,
+      }
     }
 
     let sentAll = true
@@ -1106,9 +1153,10 @@ export class Hub {
       sessionID: input.sessionID,
       sessionTitle: input.sessionTitle,
       isFocus: input.isFocus,
-      text: context.text,
+      text: prepared.markdown,
       config: input.config,
       directory: input.directory,
+      omittedImages: prepared.omitted,
     })
     for (const card of cards) {
       if (!(await this.sendCard(card))) sentAll = false
@@ -1241,7 +1289,7 @@ export class Hub {
         return info?.limit?.context
       })
       .catch((error) => {
-        logWarn(`读取模型上下文上限失败（${providerID}/${modelID}）`, errorMessage(error))
+        this.reportProblem(`读取模型上下文上限失败（${providerID}/${modelID}）`, error)
         return undefined
       })
     this.modelContextLimits.set(key, promise)
@@ -1279,7 +1327,7 @@ export class Hub {
           }
         }, `session:${sessionID}`)
         .catch((error) => {
-          logWarn(`更新过程卡失败（${sessionID}）`, errorMessage(error))
+          this.reportProblem(`更新过程卡失败（${sessionID}）`, error)
           // 补丁失败（通常已超过可更新窗口）时，下一拍改为新发一张卡片，避免状态静默停止。
           entry.card.messageID = undefined
           entry.sendUUID = randomUUID()
@@ -1308,7 +1356,7 @@ export class Hub {
         await this.sender.enqueue(() => this.client!.patchCard(existingMessageID, card), `session:${sessionID}`)
       }
     } catch (error) {
-      logWarn(`封口过程卡失败（${sessionID}）`, errorMessage(error))
+      this.reportProblem(`封口过程卡失败（${sessionID}）`, error)
       if (existingMessageID) {
         // 旧卡片已不可更新时补发一张最终态卡片；不会递归重试。
         entry.card.messageID = undefined
@@ -1393,7 +1441,7 @@ export class Hub {
       const ctx = this.ctxForSession(entry.sessionID)
       if (ctx) await ctx.session.form.cancel({ sessionID: entry.sessionID, formID: entry.id, message })
     } catch (error) {
-      logWarn(`取消提问失败（${entry.id}）`, errorMessage(error))
+      this.reportProblem(`取消提问失败（${entry.id}）`, error)
     }
     await this.onFormSettled(entry.id, "已取消")
   }
@@ -1408,7 +1456,7 @@ export class Hub {
         try {
           await this.replyPermission({ sessionID, requestID: entry.id, decision: "reject" })
         } catch (error) {
-          logWarn(`取消权限请求失败（${entry.id}）`, errorMessage(error))
+          this.reportProblem(`取消权限请求失败（${entry.id}）`, error)
         }
         await this.settlePermissionCard(entry.id, "已取消", entry)
       } else {
@@ -1448,12 +1496,32 @@ export class Hub {
         const usage = entry?.card.usageInfo() ?? { durationMs: 0 }
         let delivered = false
         if (plan && config.notifications.plan) {
-          delivered = Boolean(await this.sendCard(planCard({ sessionID, sessionTitle: title, isFocus: focus, text, config, usage, directory })))
+          const prepared = await this.prepareImages(text, directory)
+          delivered = Boolean(await this.sendCard(planCard({
+            sessionID,
+            sessionTitle: title,
+            isFocus: focus,
+            text: prepared.markdown,
+            config,
+            usage,
+            directory,
+            omittedImages: prepared.omitted,
+          })))
         } else if (config.result.notify && config.notifications.complete) {
           if (config.result.mode === "text") {
             delivered = await this.sendText(text.trim().length > 0 ? text : "（本轮没有文本输出）")
           } else {
-            const cards = resultCards({ sessionID, sessionTitle: title, isFocus: focus, text, config, usage, directory })
+            const prepared = await this.prepareImages(text, directory)
+            const cards = resultCards({
+              sessionID,
+              sessionTitle: title,
+              isFocus: focus,
+              text: prepared.markdown,
+              config,
+              usage,
+              directory,
+              omittedImages: prepared.omitted,
+            })
             for (const card of cards) {
               const sent = Boolean(await this.sendCard(card))
               delivered = delivered || sent
@@ -1576,6 +1644,7 @@ export class Hub {
       directory,
       context: context.text,
       contextSeparate: context.separate,
+      contextOmittedImages: context.omittedImages,
     }
     this.permissionViews.set(requestID, view)
     const card = permissionCard(view)
@@ -1640,7 +1709,7 @@ export class Hub {
         `session:${sessionID ?? "global"}`,
       )
     } catch (error) {
-      logWarn("更新权限卡片失败", errorMessage(error))
+      this.reportProblem("更新权限卡片失败", error)
     }
   }
 
@@ -1709,6 +1778,7 @@ export class Hub {
       isFocus: this.state.focusSessionID === sessionID,
       context: context.text,
       contextSeparate: context.separate,
+      contextOmittedImages: context.omittedImages,
     }
     this.formViews.set(formID, view)
     const messageID = await this.sendCard(questionCard(view))
@@ -1735,7 +1805,7 @@ export class Hub {
     try {
       await this.sender.enqueue(() => this.client!.patchCard(target, questionCard(view)), `session:${view.sessionID}`)
     } catch (error) {
-      logWarn("更新询问卡片失败", errorMessage(error))
+      this.reportProblem("更新询问卡片失败", error)
     }
   }
 
@@ -1848,7 +1918,7 @@ export class Hub {
     setTimeout(() => {
       void this.sender
         .enqueue(() => this.client!.patchCard(messageID, card), lane)
-        .catch((error) => logWarn("更新询问卡片失败", errorMessage(error)))
+        .catch((error) => this.reportProblem("更新询问卡片失败", error))
     }, 0)
   }
 
@@ -2154,7 +2224,7 @@ export class Hub {
       })
       .catch((error): SessionLookup => {
         if (isMissingSessionError(error)) return { status: "missing" }
-        logWarn(`读取会话 ${sessionID} 失败`, errorMessage(error))
+        this.reportProblem(`读取会话 ${sessionID} 失败`, error)
         return { status: "error", error }
       })
       .finally(() => {
@@ -2275,7 +2345,7 @@ export class Hub {
     try {
       return (await this.fetchSessionPage(page)).sessions
     } catch (error) {
-      logWarn("读取会话列表失败", errorMessage(error))
+      this.reportProblem("读取会话列表失败", error)
       return []
     }
   }
@@ -2324,7 +2394,7 @@ export class Hub {
       }
       return summarizeActivity(all)
     } catch (error) {
-      logWarn("读取活跃统计失败", errorMessage(error))
+      this.reportProblem("读取活跃统计失败", error)
       return undefined
     }
   }
@@ -2344,7 +2414,7 @@ export class Hub {
       this.commandCache.set(directory, { at: Date.now(), list })
       return list
     } catch (error) {
-      logWarn("读取 OpenCode 指令列表失败", errorMessage(error))
+      this.reportProblem("读取 OpenCode 指令列表失败", error)
       return cached?.list ?? []
     }
   }
@@ -2456,7 +2526,7 @@ export class Hub {
         this.workspaceCache = { at: Date.now(), directories: [...dirs] }
         for (const directory of dirs) directories.add(directory)
       } catch (error) {
-        logWarn("读取工作区列表失败", errorMessage(error))
+        this.reportProblem("读取工作区列表失败", error)
       }
     }
     return [...directories].sort()
@@ -2556,7 +2626,7 @@ export class Hub {
       for (const item of items) this.rememberSessionDirectory(item.id, item.location?.directory)
       return { total, recent: this.toSessionSummaries(items, directory) }
     } catch (error) {
-      logWarn(`读取工作区历史失败（${directory}）`, errorMessage(error))
+      this.reportProblem(`读取工作区历史失败（${directory}）`, error)
       return { total: 0, recent: [], historyError: errorMessage(error) }
     }
   }
@@ -2712,7 +2782,7 @@ export class Hub {
     try {
       directory = (await this.focusDirectory()) ?? this.currentWorkspace()
     } catch (error) {
-      logWarn("读取焦点会话目录失败，模型列表回落到当前工作区", errorMessage(error))
+      this.reportProblem("读取焦点会话目录失败，模型列表回落到当前工作区", error)
       directory = this.currentWorkspace()
     }
     directory ??= this.primaryCtx()?.location?.directory
@@ -2738,7 +2808,7 @@ export class Hub {
       if (!info?.model) return undefined
       return { providerID: info.model.providerID, id: info.model.id }
     } catch (error) {
-      logWarn("读取当前模型失败", errorMessage(error))
+      this.reportProblem("读取当前模型失败", error)
       return undefined
     }
   }
@@ -2903,6 +2973,98 @@ export class Hub {
 
   // ---------------------------------------------------------------- sending helpers
 
+  /** 统一错误出口：完整原因写日志，并按开关投递到飞书告警通道。 */
+  private reportProblem(scene: string, error: unknown, extra: { sessionTitle?: string; directory?: string } = {}): void {
+    const detail = errorMessage(error)
+    logWarn(scene, detail)
+    if (this.client) void this.alertNotifier.report({ scene, detail, ...extra })
+  }
+
+  /** 准备正文里的本地图片：成功则内嵌 image_key，失败则保留占位符并返回缺失清单。 */
+  private async prepareImages(markdown: string, directory?: string): Promise<PreparedCardImages> {
+    try {
+      return await this.cardImages.prepare(markdown, directory)
+    } catch (error) {
+      this.reportProblem("准备卡片图片失败", error)
+      const sanitized = sanitizeMarkdownImages(markdown)
+      return {
+        markdown: sanitized.text,
+        omitted: sanitized.removed.map((image) => ({
+          path: image.target,
+          alt: image.alt || undefined,
+          reason: "图片处理失败",
+        })),
+        embedded: 0,
+      }
+    }
+  }
+
+  private async prepareHistoryTurns(turns: HistoryTurn[], directory?: string): Promise<OmittedImage[]> {
+    const omitted: OmittedImage[] = []
+    for (const turn of turns) {
+      if (turn.assistant.length === 0) continue
+      const prepared = await this.prepareImages(turn.assistant.join("\n\n"), directory)
+      turn.assistant = [prepared.markdown]
+      omitted.push(...prepared.omitted)
+    }
+    return omitted
+  }
+
+  private cloneCard(card: Record<string, unknown>): Record<string, unknown> {
+    return JSON.parse(JSON.stringify(card)) as Record<string, unknown>
+  }
+
+  private isImageKeyRejection(error: unknown): boolean {
+    return /200570|invalid image key|image key|imagekey/i.test(errorMessage(error))
+  }
+
+  private hasResendAction(card: Record<string, unknown>): boolean {
+    try {
+      return JSON.stringify(card).includes(`"a":"${ACTION.resendImages}"`)
+    } catch {
+      return false
+    }
+  }
+
+  private rememberResendCard(messageID: string | undefined, card: Record<string, unknown>): void {
+    if (!messageID || !this.hasResendAction(card)) return
+    this.resendCards.delete(messageID)
+    this.resendCards.set(messageID, this.cloneCard(card))
+    while (this.resendCards.size > 32) {
+      const oldest = this.resendCards.keys().next().value
+      if (oldest === undefined) break
+      this.resendCards.delete(oldest)
+    }
+  }
+
+  /** 卡片发送失败时的文本降级：清洗掉图片语法后发富文本，再失败尝试纯文本错误提示。 */
+  private async sendCardFallback(card: Record<string, unknown>, detail: string): Promise<string | undefined> {
+    if (!this.client) return undefined
+    const body = sanitizeMarkdownImages(cardToMarkdown(card), { stripKeys: true }).text.trim()
+    const notice = [
+      "⚠️ 卡片包含无效内容，未完全解析。",
+      "显示的内容为降级发送的文本，可能存在缺失。",
+      "如确实是 bug 可反映 issue。",
+      `报错：${detail}`,
+    ].join("\n")
+    const content = body ? `${body}\n\n---\n${notice}` : notice
+    try {
+      const uuid = randomUUID()
+      const id = await this.sender.enqueue(() => this.client!.sendMarkdown(content, uuid))
+      return id || undefined
+    } catch (error) {
+      logWarn("卡片降级发送失败，尝试纯文本错误提示", errorMessage(error))
+    }
+    try {
+      const uuid = randomUUID()
+      const id = await this.sender.enqueue(() => this.client!.sendText(`⚠️ 飞书消息发送失败。\n原因：${detail}`, uuid))
+      return id || undefined
+    } catch (error) {
+      logWarn("发送错误提示文本失败", errorMessage(error))
+      return undefined
+    }
+  }
+
   /**
    * 工作区与会话类失败的唯一出口：说明原因，并给出重新选择工作区/会话的入口。
    * 卡片发送失败时退回文本，保证失败一定对用户可见。
@@ -2928,9 +3090,26 @@ export class Hub {
     if (!this.client || !this.state.enabled) return undefined
     const uuid = randomUUID()
     try {
-      return await this.sender.enqueue(() => this.client!.sendCard(card, uuid))
+      const id = await this.sender.enqueue(() => this.client!.sendCard(card, uuid))
+      this.rememberResendCard(id, card)
+      return id
     } catch (error) {
-      logWarn("发送飞书卡片失败", errorMessage(error))
+      const detail = errorMessage(error)
+      logWarn("发送飞书卡片失败", detail)
+      if (this.isImageKeyRejection(error)) {
+        this.cardImages.clear()
+        try {
+          const stripped = sanitizeCard(this.cloneCard(card), { stripKeys: true })
+          const retryID = await this.sender.enqueue(() => this.client!.sendCard(stripped, randomUUID()))
+          this.rememberResendCard(retryID, stripped)
+          return retryID
+        } catch (retryError) {
+          logWarn("去图后重试发送飞书卡片失败", errorMessage(retryError))
+        }
+      }
+      const fallbackID = await this.sendCardFallback(card, detail)
+      if (fallbackID) return fallbackID
+      this.reportProblem("发送飞书卡片失败", error)
       return undefined
     }
   }
@@ -2940,18 +3119,24 @@ export class Hub {
     if (!messageID || !this.client || !this.state.enabled) return undefined
     try {
       await this.sender.enqueue(() => this.client!.patchCard(messageID, card))
+      this.rememberResendCard(messageID, card)
       return messageID
     } catch (error) {
       logWarn(`更新飞书卡片失败（${messageID}），改为新发卡片`, errorMessage(error))
+      if (this.isImageKeyRejection(error)) {
+        this.cardImages.clear()
+        try {
+          const stripped = sanitizeCard(this.cloneCard(card), { stripKeys: true })
+          await this.sender.enqueue(() => this.client!.patchCard(messageID, stripped))
+          this.rememberResendCard(messageID, stripped)
+          return messageID
+        } catch (retryError) {
+          logWarn(`去图后重试更新飞书卡片失败（${messageID}）`, errorMessage(retryError))
+        }
+      }
     }
-    const uuid = randomUUID()
-    try {
-      const sent = await this.sender.enqueue(() => this.client!.sendCard(card, uuid))
-      return sent || undefined
-    } catch (error) {
-      logWarn(`补发飞书卡片失败（${messageID}）`, errorMessage(error))
-      return undefined
-    }
+    const sent = await this.sendCard(card)
+    return sent || undefined
   }
 
   async sendText(text: string): Promise<boolean> {
@@ -2961,7 +3146,7 @@ export class Hub {
       await this.sender.enqueue(() => this.client!.sendText(text, uuid))
       return true
     } catch (error) {
-      logWarn("发送飞书文本失败", errorMessage(error))
+      this.reportProblem("发送飞书文本失败", error)
       return false
     }
   }
@@ -2973,8 +3158,89 @@ export class Hub {
     try {
       await this.sender.enqueue(() => this.client!.sendMarkdown(markdown, uuid))
     } catch (error) {
-      logWarn("发送飞书富文本失败", errorMessage(error))
+      this.reportProblem("发送飞书富文本失败", error)
     }
+  }
+
+  /**
+   * 以用户口吻向原会话发送指令，让模型用 send_feishu 工具重新投递缺失图片。
+   * 成功后把原卡片上的快捷回复按钮置灰，避免重复触发。
+   */
+  async requestResendImages(
+    sessionID: string,
+    paths: string[],
+    messageID?: string,
+  ): Promise<{ ok: boolean; message: string; cardUpdated?: boolean }> {
+    if (!this.client || !this.state.enabled) return { ok: false, message: "飞书远程当前未开启。" }
+    const unique = [...new Set(paths.map((path) => path.trim()).filter((path) => path.length > 0))].slice(0, 20)
+    if (unique.length === 0) return { ok: false, message: "缺少要重新发送的图片路径。" }
+    const key = `${sessionID}|${messageID ?? ""}`
+    if (this.resendInFlight.has(key)) return { ok: false, message: "正在请求 AI 重新发送图片，请稍候。" }
+    if (this.interactions.hasPending(sessionID)) {
+      return { ok: false, message: "当前会话有未处理的权限请求或提问，请先处理，或发送 /cancel 取消。" }
+    }
+    this.resendInFlight.add(key)
+    try {
+      const lookup = await this.lookupSession(sessionID)
+      if (lookup.status === "missing") return { ok: false, message: "会话已不存在，无法重新发送图片。" }
+      if (lookup.status === "error") {
+        return { ok: false, message: `读取会话失败：${errorMessage(lookup.error)}` }
+      }
+      const ctx = this.requireCtxForSession(sessionID)
+      const list = unique.map((path) => `- ${markdownInlineCode(path)}`).join("\n")
+      const text = [
+        "刚才的回复中有图片未能在飞书中显示：",
+        list,
+        "请调用 send_feishu 工具把上述图片发送到飞书，让用户看到。若图片不在项目目录内、格式不支持或超过 10MB，请先压缩、转换或复制到项目目录后再发送，并向用户说明处理结果。",
+      ].join("\n\n")
+      await ctx.session.prompt({
+        sessionID,
+        text,
+        metadata: { feishu: { imageResend: true } },
+      })
+      let cardUpdated = false
+      if (messageID) {
+        const stored = this.resendCards.get(messageID)
+        if (stored) {
+          const updated = this.disableResendButtons(this.cloneCard(stored))
+          const current = await this.updateCard(messageID, updated)
+          if (current) {
+            cardUpdated = true
+            this.rememberResendCard(current, updated)
+          }
+        }
+      }
+      return { ok: true, message: "已请求 AI 将图片发送到飞书。", cardUpdated }
+    } catch (error) {
+      this.reportProblem("重新发送图片请求失败", error)
+      return { ok: false, message: `重新发送图片请求失败：${errorMessage(error)}` }
+    } finally {
+      this.resendInFlight.delete(key)
+    }
+  }
+
+  private disableResendButtons(card: Record<string, unknown>): Record<string, unknown> {
+    const walk = (value: unknown): void => {
+      if (Array.isArray(value)) {
+        for (const item of value) walk(item)
+        return
+      }
+      if (typeof value !== "object" || value === null) return
+      const record = value as Record<string, unknown>
+      if (record.tag === "button" && Array.isArray(record.behaviors)) {
+        const target = record.behaviors.some((behavior: any) => behavior?.value?.a === ACTION.resendImages)
+        if (target) {
+          record.disabled = true
+          record.disabled_tips = { tag: "plain_text", content: "已请求 AI 重新发送图片" }
+          if (typeof record.text === "object" && record.text !== null) {
+            ;(record.text as Record<string, unknown>).content = "📨 已请求 AI 重新发送图片"
+          }
+        }
+      }
+      for (const key of Object.keys(record)) walk(record[key])
+    }
+    walk(card)
+    return card
   }
 
   private addMessageReaction(messageID: string, emoji: string): Promise<string | undefined> {
@@ -2993,7 +3259,7 @@ export class Hub {
     try {
       await this.reactions.begin(messageID, config.reaction.emoji)
     } catch (error) {
-      logWarn("添加消息表情失败", errorMessage(error))
+      this.reportProblem("添加消息表情失败", error)
     }
   }
 
@@ -3005,7 +3271,7 @@ export class Hub {
     try {
       await this.reactions.end(messageID)
     } catch (error) {
-      logWarn("移除消息表情失败", errorMessage(error))
+      this.reportProblem("移除消息表情失败", error)
     }
   }
 
@@ -3013,7 +3279,7 @@ export class Hub {
     try {
       await this.reactions.clear()
     } catch (error) {
-      logWarn("清理消息表情失败", errorMessage(error))
+      this.reportProblem("清理消息表情失败", error)
     }
   }
 
@@ -3021,7 +3287,7 @@ export class Hub {
     try {
       await this.reactions.release(sessionID)
     } catch (error) {
-      logWarn(`清理会话表情失败（${sessionID}）`, errorMessage(error))
+      this.reportProblem(`清理会话表情失败（${sessionID}）`, error)
     }
   }
 
@@ -3039,6 +3305,7 @@ export class Hub {
         memory: readSystemMemory(),
         thinking: this.cardOption("thinking").value,
         pushScope: MIRROR_SCOPE_LABELS[this.pushScope().value],
+        errorAlerts: this.errorAlerts(),
         command: options.command,
       }),
     )
@@ -3056,7 +3323,7 @@ export class Hub {
     try {
       result = await this.fetchSessionPage(page, all)
     } catch (error) {
-      logWarn("读取会话列表失败", errorMessage(error))
+      this.reportProblem("读取会话列表失败", error)
       const message = `读取会话列表失败：${errorMessage(error)}`
       await this.sendText(command ? `${commandEchoText(command)}\n\n${message}` : message)
       return
@@ -3136,7 +3403,7 @@ export class Hub {
       if (current) this.rebindSessionPage(messageID, current)
       return { ok: true }
     } catch (error) {
-      logWarn("会话翻页失败", errorMessage(error))
+      this.reportProblem("会话翻页失败", error)
       return { ok: false, message: `翻页失败：${errorMessage(error)}` }
     }
   }
@@ -3188,7 +3455,7 @@ export class Hub {
       const result = await this.fetchSessionPage(page ?? state.page, state.directory === undefined, state.directory)
       return await this.renderSessionsPage(messageID, result)
     } catch (error) {
-      logWarn("刷新会话列表失败", errorMessage(error))
+      this.reportProblem("刷新会话列表失败", error)
       return this.refreshSessionsCard(messageID)
     }
   }
@@ -3243,20 +3510,21 @@ export class Hub {
 
     const info = await this.getSessionInfo(sessionID)
     const turns = collectHistory(messages)
+    const directory = info?.location?.directory ?? this.sessionDirectorySync(sessionID)
+    const omittedImages = await this.prepareHistoryTurns(turns, directory)
     const cards = historyCards({
       sessionID,
       sessionTitle: info?.title?.trim() || sessionID.slice(0, 10),
       isFocus: true,
       turns,
       config: this.getConfig(),
-      directory: info?.location?.directory ?? this.sessionDirectorySync(sessionID),
+      directory,
       command,
+      omittedImages,
     })
     for (const card of cards) {
-      if (!(await this.sendCard(card))) {
-        logWarn("发送会话历史卡片失败")
-        break
-      }
+      // 单张失败已由 sendCard 降级为文本并告警；继续发送后续页，不能静默中断整份历史。
+      await this.sendCard(card)
     }
   }
 
@@ -3274,6 +3542,12 @@ export class Hub {
     const focus = this.state.focusSessionID
     if (focus && isTargetChangeAction(kind, action.value) && this.interactions.hasPending(focus)) {
       return toast("info", "当前有未处理的权限请求或提问，请先处理，或发送 /cancel 取消。")
+    }
+    if (kind === ACTION.resendImages) {
+      const target = typeof action.value.sid === "string" ? action.value.sid : ""
+      if (target && this.interactions.hasPending(target)) {
+        return toast("info", "当前有未处理的权限请求或提问，请先处理，或发送 /cancel 取消。")
+      }
     }
     try {
       const result = await handleCardAction(this, action)
@@ -3304,7 +3578,7 @@ export class Hub {
         if (text.trim().length > 0) return text
       }
     } catch (error) {
-      logWarn("读取最终回答失败", errorMessage(error))
+      this.reportProblem("读取最终回答失败", error)
     }
     return ""
   }

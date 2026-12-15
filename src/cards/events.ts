@@ -7,6 +7,8 @@ import { formatSystemMemory, type SystemMemory } from "../system"
 import { commandEchoMarkdown, formatContextSize, formatUsageLine, oneLine, truncateHead, type CommandEcho, type UsageInfo } from "../bridge/format"
 import { MODEL_PAGE_SIZE, modelKey, modelPageCount, recentKeys, type ModelRef, type ModelSummary } from "../models"
 import { ACTION, focusButton } from "./actions"
+import { markdownInlineCode } from "./markdown-images"
+import type { OmittedImage } from "../card-images"
 import { buildCard, button, COLORS, hr, listRow, md, panel, sessionCardTitle, sessionFooter, type ButtonType, type CardElement } from "./schema"
 
 export interface SessionSummary {
@@ -51,6 +53,8 @@ export interface FormView {
   context?: string
   /** 正文过长时已作为单独卡片发送，提问卡只留一行提示。 */
   contextSeparate?: boolean
+  /** 正文里未能内嵌到飞书的图片。 */
+  contextOmittedImages?: OmittedImage[]
 }
 
 /** 交互卡片内嵌 AI 正文的上限；超过时单独发送，避免操作卡被撑大。 */
@@ -71,6 +75,8 @@ export interface PermissionView {
   /** AI 在请求权限前的正文；短内容直接嵌入，过长时由调用方单独发送。 */
   context?: string
   contextSeparate?: boolean
+  /** 正文里未能内嵌到飞书的图片。 */
+  contextOmittedImages?: OmittedImage[]
 }
 
 /** 权限卡详情（路径、命令、diff、工具输入）各自的上限，避免单张卡片超出飞书预算。 */
@@ -137,6 +143,32 @@ function contextElements(input: { text?: string; separate?: boolean }): CardElem
   if (text) return [panel(CONTEXT_PANEL_TITLE, [md(text)], true)]
   if (input.separate) return [md("*💬 AI 之前的回复较长，已单独发送。*")]
   return []
+}
+
+const OMITTED_IMAGE_LIST_MAX = 12
+const OMITTED_IMAGE_BUTTON_MAX = 20
+
+/**
+ * 未能内嵌到飞书的图片：在正文之后给出分隔线、缺失清单和快捷回复按钮。
+ * 按钮由 Hub 以用户口吻向原会话发送指令，让模型改用 send_feishu 工具投递。
+ */
+function omittedImageElements(sessionID: string, omitted?: OmittedImage[]): CardElement[] {
+  if (!omitted || omitted.length === 0) return []
+  const shown = omitted.slice(0, OMITTED_IMAGE_LIST_MAX)
+  const lines = shown.map((item) => {
+    const path = oneLine(item.path, 200)
+    return `- ${markdownInlineCode(path)}${item.reason ? `：${oneLine(item.reason, 120)}` : ""}`
+  })
+  if (omitted.length > shown.length) lines.push(`- …（还有 ${omitted.length - shown.length} 张图片未列出）`)
+  const paths = [...new Set(omitted.map((item) => item.path).filter((item) => item.length > 0))].slice(0, OMITTED_IMAGE_BUTTON_MAX)
+  const elements: CardElement[] = [
+    hr(),
+    md(`⚠️ **部分图片未能显示在飞书中，正文对应位置已用占位符替代**\n${lines.join("\n")}`),
+  ]
+  if (paths.length > 0) {
+    elements.push(button("📨 让 AI 重新发送图片", { a: ACTION.resendImages, sid: sessionID, paths }))
+  }
+  return elements
 }
 
 /** 防止正文里的 ``` 提前闭合代码块。 */
@@ -225,7 +257,10 @@ function permissionMetadataElements(metadata: Record<string, unknown> | undefine
 }
 
 export function permissionCard(input: PermissionView, settled?: string): Record<string, unknown> {
-  const elements: CardElement[] = [...contextElements({ text: input.context, separate: input.contextSeparate })]
+  const elements: CardElement[] = [
+    ...contextElements({ text: input.context, separate: input.contextSeparate }),
+    ...omittedImageElements(input.sessionID, input.contextOmittedImages),
+  ]
   elements.push(md(`**动作**：${permissionActionText(input.action)}`))
   if (input.resources.length > 0) {
     if (input.action === "shell") {
@@ -275,6 +310,7 @@ function optionsOf(field: FormFieldView): { value: string; label: string }[] {
 export function questionCard(view: FormView, settled?: string): Record<string, unknown> {
   const elements: CardElement[] = [
     ...contextElements({ text: view.context, separate: view.contextSeparate }),
+    ...omittedImageElements(view.sessionID, view.contextOmittedImages),
     md(view.title),
   ]
   const answerButton = (text: string, value: Record<string, unknown>, type: ButtonType = "default") =>
@@ -353,6 +389,7 @@ export function resultCard(input: {
   config: RemoteConfig
   usage: UsageInfo
   directory?: string
+  omittedImages?: OmittedImage[]
 }): Record<string, unknown> {
   const body = input.text.trim().length > 0 ? input.text.trim() : "（本轮没有文本输出）"
   const limited = truncateHead(body, input.config.result.maxChars)
@@ -360,6 +397,7 @@ export function resultCard(input: {
   if (limited.omitted > 0) elements.push(md(`…（已省略 ${limited.omitted} 字，完整内容请在本地查看）`))
 
   elements.push(md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`))
+  elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
   const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
@@ -380,6 +418,7 @@ export function resultCards(input: {
   config: RemoteConfig
   usage: UsageInfo
   directory?: string
+  omittedImages?: OmittedImage[]
 }): Record<string, unknown>[] {
   const body = input.text.trim().length > 0 ? input.text.trim() : "（本轮没有文本输出）"
   const size = Math.max(100, input.config.result.maxChars)
@@ -390,7 +429,10 @@ export function resultCards(input: {
   return chunks.map((chunk, index) => {
     const last = index === chunks.length - 1
     const elements: CardElement[] = [md(chunk), md(`*第 ${index + 1} / ${chunks.length} 部分*`)]
-    if (last) elements.push(md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`))
+    if (last) {
+      elements.push(md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`))
+      elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
+    }
     const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
@@ -417,6 +459,7 @@ export function assistantContextCards(input: {
   text: string
   config: RemoteConfig
   directory?: string
+  omittedImages?: OmittedImage[]
 }): Record<string, unknown>[] {
   const body = input.text.trim()
   if (body.length === 0) return []
@@ -424,8 +467,10 @@ export function assistantContextCards(input: {
   const chunks: string[] = []
   for (let offset = 0; offset < body.length; offset += size) chunks.push(body.slice(offset, offset + size))
   return chunks.map((chunk, index) => {
+    const last = index === chunks.length - 1
     const elements: CardElement[] = [md(chunk)]
     if (chunks.length > 1) elements.push(md(`*第 ${index + 1} / ${chunks.length} 部分*`))
+    if (last) elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
     const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
@@ -487,12 +532,14 @@ export function planCard(input: {
   config: RemoteConfig
   usage: UsageInfo
   directory?: string
+  omittedImages?: OmittedImage[]
 }): Record<string, unknown> {
   const body = input.text.trim().length > 0 ? input.text.trim() : "计划已生成。"
   const limited = truncateHead(body, input.config.result.maxChars)
   const elements: CardElement[] = [
     md(limited.text),
     md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`),
+    ...omittedImageElements(input.sessionID, input.omittedImages),
   ]
   const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
   if (footer) elements.push(footer)
@@ -544,6 +591,7 @@ export function historyCards(input: {
   config: RemoteConfig
   directory?: string
   command?: CommandEcho
+  omittedImages?: OmittedImage[]
 }): Record<string, unknown>[] {
   const total = input.turns.length
   if (total === 0) {
@@ -567,6 +615,7 @@ export function historyCards(input: {
       md(page),
       md(`*第 ${index + 1} / ${pages.length} 页 · 共 ${total} 轮*`),
     ]
+    if (index === pages.length - 1) elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
     const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
@@ -875,6 +924,8 @@ export function statusCard(input: {
   thinking?: boolean
   /** 当前推送范围文案；省略时不展示。 */
   pushScope?: string
+  /** 错误/警告提醒开关；省略时不展示。 */
+  errorAlerts?: boolean
   /** 由 /status 触发时回显执行的指令。 */
   command?: CommandEcho
 }): Record<string, unknown> {
@@ -890,6 +941,9 @@ export function statusCard(input: {
   if (input.memory) details.push(`- 💾系统内存：${formatSystemMemory(input.memory)}（已用/总量）`)
   if (typeof input.thinking === "boolean") {
     details.push(`- 🧠思考过程展示：${input.thinking ? "已开启" : "已关闭"}`)
+  }
+  if (typeof input.errorAlerts === "boolean") {
+    details.push(`- 🔔错误/警告提醒：${input.errorAlerts ? "已开启" : "已关闭"}`)
   }
   if (input.activity) {
     const stats = input.activity
@@ -930,6 +984,7 @@ export function helpCard(
     ["/card [项] [on|off|auto]", "过程卡、思考/执行内容与自动展开开关；不带参数查看当前状态"],
     ["/push [focus|root|all|auto]", "推送范围：仅焦点、所有根会话或全部会话；auto 恢复行为配置"],
     ["/history", "列出焦点会话的历史轮次摘要；过长时拆分多张卡片"],
+    ["/alert [on|off]", "将运行时错误/警告投递到飞书（状态文件保存，默认开启）"],
     ["/rename <标题>", "重命名会话"],
     ["/remove", "删除当前焦点会话并清空焦点（别名 /rm）"],
     ["/answer <key> <value>", "回答问题"],

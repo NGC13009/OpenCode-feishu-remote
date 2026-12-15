@@ -109,6 +109,27 @@ describe("状态文件", () => {
     expect(state.toolsExpanded).toBe(true)
   })
 
+  test("旧状态文件缺少错误提醒字段时默认开启", () => {
+    writeFileSync(stateFile, JSON.stringify({ schemaVersion: 1, enabled: true, workspaces: [], updatedAt: 0 }), "utf8")
+    expect(readState().alertErrors).toBe(true)
+  })
+
+  test("错误提醒字段类型异常时回落到默认开启", () => {
+    writeFileSync(
+      stateFile,
+      JSON.stringify({ schemaVersion: 1, enabled: true, alertErrors: "off", workspaces: [], updatedAt: 0 }),
+      "utf8",
+    )
+    expect(readState().alertErrors).toBe(true)
+  })
+
+  test("错误提醒开关可以写入状态文件并回读", () => {
+    writeState({ ...DEFAULT_STATE, alertErrors: false })
+    expect(readState().alertErrors).toBe(false)
+    updateState({ alertErrors: true })
+    expect(readState().alertErrors).toBe(true)
+  })
+
   test("增量更新保留未覆盖的字段", () => {
     writeState({
       schemaVersion: 1,

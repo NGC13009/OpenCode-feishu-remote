@@ -1,4 +1,5 @@
 import { oneLine } from "../bridge/format"
+import { sanitizeCard } from "./markdown-images"
 
 export type CardElement = Record<string, unknown>
 
@@ -141,7 +142,7 @@ export function fitCard(
 
 /** 统一的 Card 2.0 外壳。共享卡片、可更新、全宽。 */
 export function buildCard(spec: CardSpec): Record<string, unknown> {
-  return fitCard({
+  return fitCard(sanitizeCard({
     schema: "2.0",
     config: {
       update_multi: true,
@@ -153,7 +154,7 @@ export function buildCard(spec: CardSpec): Record<string, unknown> {
       title: { tag: "plain_text", content: spec.title },
     },
     body: { elements: spec.elements },
-  })
+  }))
 }
 
 export function md(content: string): CardElement {

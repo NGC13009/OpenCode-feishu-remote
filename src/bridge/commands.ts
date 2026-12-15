@@ -34,6 +34,7 @@ const BUILTIN_COMMANDS: BuiltinCommand[] = [
   { name: "card" },
   { name: "push" },
   { name: "history" },
+  { name: "alert", aliases: ["alerts"] },
   { name: "compact" },
   { name: "rename" },
   { name: "remove", aliases: ["rm"] },
@@ -146,6 +147,24 @@ const SESSIONS_ALL_ALIASES: Record<string, true> = {
 
 const PUSH_USAGE = "用法：/push [focus|root|all|auto]"
 
+/** /alert 的取分别名；关闭后错误仍完整写入本地日志。 */
+const ALERT_MODE_ALIASES: Record<string, boolean> = {
+  on: true,
+  开: true,
+  开启: true,
+  true: true,
+  1: true,
+  off: false,
+  关: false,
+  关闭: false,
+  false: false,
+  0: false,
+}
+
+const ALERT_MODE_GROUPS = groupTokens(ALERT_MODE_ALIASES)
+
+const ALERT_USAGE = "用法：/alert [on|off]"
+
 interface TokenGroup<T> {
   /** 归一化后的取值。 */
   value: T
@@ -203,6 +222,13 @@ function pushSummary(hub: Hub): string {
   return [
     `- 推送范围：${MIRROR_SCOPE_LABELS[scope.value]}（${source}）`,
     "- 切到仅焦点后，其它会话的进度与待处理交互会从插件内存中清除；重新放开只接收新事件，不补发历史。",
+  ].join("\n")
+}
+
+function alertSummary(hub: Hub): string {
+  return [
+    `- 错误/警告提醒：${hub.errorAlerts() ? "已开启" : "已关闭"}（状态文件保存）`,
+    "- 开启后，运行时异常和告警会投递到飞书；关闭后仅写入本地日志，重复错误会按冷却时间去重。",
   ].join("\n")
 }
 
@@ -526,6 +552,24 @@ export async function handleCommand(hub: Hub, raw: string, _message: IncomingMes
       }
       case "history": {
         await hub.sendHistory(echo)
+        return
+      }
+      case "alert": {
+        const token = arg.trim().toLowerCase()
+        if (!token) {
+          await reply(hub, echo, `${alertSummary(hub)}\n\n${ALERT_USAGE}`)
+          return
+        }
+        const resolution = resolveToken(token, ALERT_MODE_GROUPS)
+        if (resolution.status !== "ok") {
+          const detail = resolution.status === "ambiguous"
+            ? `开关值 ${arg} 匹配多个取值：${resolution.candidates.join("、")}`
+            : `未知的开关值：${arg}`
+          await reply(hub, echo, `${detail}\n\n${ALERT_USAGE}`)
+          return
+        }
+        hub.setErrorAlerts(resolution.value)
+        await reply(hub, echo, `已更新错误/警告提醒。\n\n${alertSummary(hub)}`)
         return
       }
       case "compact": {

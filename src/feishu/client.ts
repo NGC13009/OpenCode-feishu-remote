@@ -3,6 +3,7 @@ import { basename, dirname, extname } from "node:path"
 import * as Lark from "@larksuiteoapi/node-sdk"
 import type { PluginOptions } from "../options"
 import { errorMessage, logInfo, logWarn } from "../log"
+import { sanitizeCard, sanitizeMarkdownImages } from "../cards/markdown-images"
 
 /** 消息携带的资源；富文本消息里的图片与文件也按同样方式收集。 */
 export interface IncomingAttachment {
@@ -45,6 +46,8 @@ export interface FeishuCallbacks {
   onCardAction(action: IncomingCardAction): CardActionResult | Promise<CardActionResult>
   onState(state: "connecting" | "on" | "error", error?: string): void
   onChat(chatID: string): void
+  /** 长连接回调处理失败时的统一错误出口（由 Hub 决定是否投递到飞书）。 */
+  onError?(scene: string, error: unknown): void
 }
 
 const LOGGER_LEVEL: Record<PluginOptions["logLevel"], Lark.LoggerLevel> = {
@@ -53,6 +56,14 @@ const LOGGER_LEVEL: Record<PluginOptions["logLevel"], Lark.LoggerLevel> = {
   info: Lark.LoggerLevel.info,
   debug: Lark.LoggerLevel.debug,
   trace: Lark.LoggerLevel.trace,
+}
+
+/** 统一提取飞书业务错误中的 code/msg/ext，避免丢失具体原因。 */
+function apiError(action: string, response: any): Error {
+  const code = response?.code ?? "unknown"
+  const msg = response?.msg ?? response?.message ?? "未知错误"
+  const ext = typeof response?.ext === "string" && response.ext.trim().length > 0 ? `；${response.ext.trim()}` : ""
+  return new Error(`${action}（code ${code}）：${msg}${ext}`)
 }
 
 function parseContent(raw: string | undefined): Record<string, any> {
@@ -192,6 +203,7 @@ export class FeishuClient {
         if (!message) return
         void Promise.resolve(this.callbacks.onMessage(message)).catch((error) => {
           logWarn("处理飞书消息失败", errorMessage(error))
+          this.callbacks.onError?.("处理飞书消息失败", error)
         })
       },
       "card.action.trigger": async (data: any) => {
@@ -213,6 +225,7 @@ export class FeishuClient {
           return await this.callbacks.onCardAction(payload)
         } catch (error) {
           logWarn("处理卡片回调失败", errorMessage(error))
+          this.callbacks.onError?.("处理卡片回调失败", error)
           return { toast: { type: "error", content: "操作失败" } }
         }
       },
@@ -274,7 +287,7 @@ export class FeishuClient {
       data: data as any,
     })
     if (response.code !== 0) {
-      throw new Error(`发送飞书消息失败（code ${response.code}）：${response.msg ?? "未知错误"}`)
+      throw apiError("发送飞书消息失败", response)
     }
     const chatID = response.data?.chat_id
     if (chatID && chatID !== this.chatID) {
@@ -285,16 +298,16 @@ export class FeishuClient {
   }
 
   async sendCard(card: Record<string, unknown>, uuid?: string): Promise<string> {
-    return this.send({ msgType: "interactive", content: card, uuid })
+    return this.send({ msgType: "interactive", content: sanitizeCard(card), uuid })
   }
 
   async patchCard(messageID: string, card: Record<string, unknown>): Promise<void> {
     const response = await this.client.im.v1.message.patch({
       path: { message_id: messageID },
-      data: { content: JSON.stringify(card) } as any,
+      data: { content: JSON.stringify(sanitizeCard(card)) } as any,
     })
     if (response.code !== 0) {
-      throw new Error(`更新飞书卡片失败（code ${response.code}）：${response.msg ?? "未知错误"}`)
+      throw apiError("更新飞书卡片失败", response)
     }
   }
 
@@ -305,7 +318,7 @@ export class FeishuClient {
       data: { reaction_type: { emoji_type: emoji } },
     })
     if (response.code !== 0) {
-      throw new Error(`添加飞书表情失败（code ${response.code}）：${response.msg ?? "未知错误"}`)
+      throw apiError("添加飞书表情失败", response)
     }
     return response.data?.reaction_id
   }
@@ -316,7 +329,7 @@ export class FeishuClient {
       path: { message_id: messageID, reaction_id: reactionID },
     })
     if (response.code !== 0) {
-      throw new Error(`移除飞书表情失败（code ${response.code}）：${response.msg ?? "未知错误"}`)
+      throw apiError("移除飞书表情失败", response)
     }
   }
 
@@ -328,19 +341,25 @@ export class FeishuClient {
   async sendMarkdown(markdown: string, uuid?: string): Promise<string> {
     return this.send({
       msgType: "post",
-      content: { zh_cn: { content: [[{ tag: "md", text: markdown }]] } },
+      content: { zh_cn: { content: [[{ tag: "md", text: sanitizeMarkdownImages(markdown).text }]] } },
       uuid,
     })
   }
 
-  async sendImage(path: string): Promise<string> {
+  /** 只上传图片并返回 image_key，供卡片内嵌图片复用。 */
+  async uploadImage(path: string): Promise<string> {
     const image = await this.client.im.v1.image.create({
       data: { image_type: "message", image: createReadStream(path) } as any,
     })
     if (!image?.image_key) {
       throw new Error("上传飞书图片失败：没有返回 image_key")
     }
-    return this.send({ msgType: "image", content: { image_key: image.image_key } })
+    return image.image_key
+  }
+
+  async sendImage(path: string): Promise<string> {
+    const imageKey = await this.uploadImage(path)
+    return this.send({ msgType: "image", content: { image_key: imageKey } })
   }
 
   async sendFile(path: string, name?: string): Promise<string> {
@@ -378,7 +397,7 @@ export class FeishuClient {
       params: { user_id_type: "open_id" },
     })
     if (response.code !== 0) {
-      throw new Error(`解析 open_id 失败（code ${response.code}）：${response.msg ?? "未知错误"}`)
+      throw apiError("解析 open_id 失败", response)
     }
     return response.data?.user_list?.find((item) => item.user_id)?.user_id
   }

@@ -34,6 +34,7 @@ interface Calls {
   agents: string[]
   helps: number
   texts: string[]
+  resendRequests: { sessionID: string; paths: string[]; messageID?: string }[]
 }
 
 function fakeHub() {
@@ -67,6 +68,7 @@ function fakeHub() {
     agents: [],
     helps: 0,
     texts: [],
+    resendRequests: [],
   }
 
   const hub: Record<string, any> = {
@@ -177,6 +179,10 @@ function fakeHub() {
       calls.helps += 1
     },
     cancelInteractions: async () => "已取消 1 个待处理交互。",
+    requestResendImages: async (sessionID: string, paths: string[], messageID?: string) => {
+      calls.resendRequests.push({ sessionID, paths, messageID })
+      return { ok: true, message: "已请求 AI 将图片发送到飞书。", cardUpdated: true }
+    },
   }
 
   return { hub: hub as unknown as Hub, raw: hub, calls }
@@ -514,5 +520,54 @@ describe("卡片回调路由", () => {
     const { hub } = fakeHub()
     const result = await handleCardAction(hub, action({ a: "unknown" }))
     expect(result.toast).toEqual({ type: "info", content: "未知操作" })
+  })
+
+  test("快捷回复按钮先应答，再请求以用户口吻重新发送图片", async () => {
+    const { hub, calls } = fakeHub()
+    const result = await handleCardAction(
+      hub,
+      action({ a: ACTION.resendImages, sid: "ses_1", paths: ["./初音未来.png", "  "] }, "om_result"),
+    )
+    expect(result.toast).toEqual({ type: "info", content: "正在请求 AI 重新发送图片…" })
+    expect(calls.resendRequests).toHaveLength(0)
+    await settle()
+    expect(calls.resendRequests).toEqual([
+      { sessionID: "ses_1", paths: ["./初音未来.png"], messageID: "om_result" },
+    ])
+    expect(calls.texts).toHaveLength(0)
+  })
+
+  test("快捷回复失败或未更新卡片时发送文本提示", async () => {
+    const { hub, raw, calls } = fakeHub()
+    raw.requestResendImages = async () => ({ ok: false, message: "会话已不存在，无法重新发送图片。" })
+    const result = await handleCardAction(hub, action({ a: ACTION.resendImages, sid: "ses_1", paths: ["./a.png"] }))
+    expect(result.toast?.type).toBe("info")
+    await settle()
+    expect(calls.texts).toEqual(["会话已不存在，无法重新发送图片。"])
+
+    raw.requestResendImages = async () => ({ ok: true, message: "已请求 AI 将图片发送到飞书。", cardUpdated: false })
+    await handleCardAction(hub, action({ a: ACTION.resendImages, sid: "ses_1", paths: ["./a.png"] }))
+    await settle()
+    expect(calls.texts.at(-1)).toBe("已请求 AI 将图片发送到飞书。")
+  })
+
+  test("快捷回复回调抛错时仍给用户文本说明", async () => {
+    const { hub, raw, calls } = fakeHub()
+    raw.requestResendImages = async () => {
+      throw new Error("服务不可用")
+    }
+    await handleCardAction(hub, action({ a: ACTION.resendImages, sid: "ses_1", paths: ["./a.png"] }))
+    await settle()
+    expect(calls.texts.at(-1)).toBe("重新发送图片请求失败：服务不可用")
+  })
+
+  test("快捷回复缺少会话或路径时直接拒绝", async () => {
+    const { hub, calls } = fakeHub()
+    const missing = await handleCardAction(hub, action({ a: ACTION.resendImages, paths: ["./a.png"] }))
+    expect(missing.toast).toEqual({ type: "error", content: "缺少图片信息" })
+    const empty = await handleCardAction(hub, action({ a: ACTION.resendImages, sid: "ses_1", paths: [] }))
+    expect(empty.toast).toEqual({ type: "error", content: "缺少图片信息" })
+    await settle()
+    expect(calls.resendRequests).toHaveLength(0)
   })
 })
