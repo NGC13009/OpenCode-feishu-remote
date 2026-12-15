@@ -46,6 +46,7 @@
 - `Session.Info.time` 暴露 `busy`（本轮开始）、`idle`（最近一轮结束）、`viewed`（用户最后查看），配合 `outcome`（`succeeded`/`failed`/`interrupted`）可以复刻 TUI 的「已完成未读」圆点，不需要插件自己记录已读状态。
 - `session.list` 不传 `directory` 时按全局会话读取（`listWorkspaces` 依赖这一点发现工作区）；统计活跃情况时用 `parentID: null` 排除子会话。
 - `/sessions all` 走 `fetchSessionPage(page, true)`：不传 `directory`，翻页状态用 `directory === undefined` 区分“全部项目”。新增会话列表入口时不要丢掉这个参数，否则会把全局列表悄悄缩回当前工作区。
+- 工作区列表不是字母序，而是按各目录最近会话 `time.updated` 最大值倒序，没有会话或时间相同的按路径字典序兜底；`workspaceCache` 必须连同每个目录的活跃时间一起缓存，否则缓存命中时顺序会退回字母序。
 - 切换焦点或工作区后由 `applyFocus()` 统一补发状态卡，必须 `void` 异步发送：卡片回调要 3 秒内应答，而活跃统计会翻很多页。回执与 `/status` 必须用同一张卡（含活跃统计），不要再加「轻量版」分支；`statusCard` 的 `activity: undefined` 表示读取失败。`ACTION.focus` / `ACTION.newSession` 不再各自调 `sendStatus`，否则会重复发卡。
 
 ## 权限请求

@@ -416,7 +416,7 @@ describe("会话列表与引用", () => {
 })
 
 describe("工作区", () => {
-  test("工作区列表去重排序并缓存一分钟", async () => {
+  test("工作区列表去重并缓存 30 秒", async () => {
     let listed = 0
     const hub = makeHub({
       location: { directory: "E:/a" },
@@ -437,6 +437,25 @@ describe("工作区", () => {
     expect(await hub.listWorkspaces()).toEqual(["E:/a", "E:/b", "E:/c", "E:/d"])
     expect(await hub.listWorkspaces()).toEqual(["E:/a", "E:/b", "E:/c", "E:/d"])
     expect(listed).toBe(1)
+  })
+
+  test("工作区按最近会话活跃时间倒序，同活跃时间按路径排序", async () => {
+    const hub = makeHub({
+      location: { directory: "E:/loaded" },
+      session: {
+        list: async () => ({
+          data: [
+            { id: "ses_1", location: { directory: "E:/b" }, time: { updated: 300 } },
+            { id: "ses_2", location: { directory: "E:/c" }, time: { updated: 500 } },
+            { id: "ses_3", location: { directory: "E:/b" }, time: { updated: 100 } },
+            { id: "ses_4", location: { directory: "E:/a" } },
+          ],
+          cursor: {},
+        }),
+      },
+    }, { workspaces: ["E:/z", "E:/a"], workspaceDirectory: "E:/loaded" })
+
+    expect(await hub.listWorkspaces()).toEqual(["E:/c", "E:/b", "E:/a", "E:/loaded", "E:/z"])
   })
 
   test("手动添加工作区会去重", async () => {

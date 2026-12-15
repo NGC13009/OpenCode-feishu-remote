@@ -313,7 +313,8 @@ export class Hub {
   private lastSessions: SessionSummary[] = []
   private readonly sessionPages = new Map<string, SessionPageState>()
   private readonly modelPages = new Map<string, ModelPageState>()
-  private workspaceCache?: { at: number; directories: string[] }
+  /** 工作区发现缓存：保留每个目录最近会话的活跃时间，用于稳定排序。 */
+  private workspaceCache?: { at: number; activity: Map<string, number> }
   private readonly commandCache = new Map<string, { at: number; list: { name: string; description?: string }[] }>()
   /** 模型上下文上限按 location + 模型去重请求；失败结果也缓存，避免每一步都重试。 */
   private readonly modelContextLimits = new Map<string, Promise<number | undefined>>()
@@ -2654,21 +2655,31 @@ export class Hub {
     this.applyFocus(lookup.info)
   }
 
+  /**
+   * 已知工作区按最近会话活跃时间倒序排列；没有会话或活跃时间相同的按路径字典序。
+   * 活跃时间取该目录下会话 `time.updated` 的最大值，与 `/sessions` 的近期活跃口径一致。
+   */
   async listWorkspaces(): Promise<string[]> {
-    const directories = new Set<string>()
-    for (const directory of this.locations.directories()) directories.add(directory)
-    for (const directory of this.state.workspaces) directories.add(directory)
-    if (this.state.workspaceDirectory) directories.add(this.state.workspaceDirectory)
+    const activity = new Map<string, number>()
+    const record = (directory: string | undefined, updatedAt = 0): void => {
+      if (!directory) return
+      activity.set(directory, Math.max(activity.get(directory) ?? 0, updatedAt))
+    }
+    const sessionActivity = (info: SessionInfoLike): number =>
+      info.time?.updated ?? info.time?.idle ?? info.time?.busy ?? info.time?.created ?? 0
+
+    for (const directory of this.locations.directories()) record(directory)
+    for (const directory of this.state.workspaces) record(directory)
+    record(this.state.workspaceDirectory)
     for (const cached of this.sessions.values()) {
-      const directory = cached.info.location?.directory
-      if (directory) directories.add(directory)
+      record(cached.info.location?.directory, sessionActivity(cached.info))
     }
     if (this.workspaceCache && Date.now() - this.workspaceCache.at < 30_000) {
-      for (const directory of this.workspaceCache.directories) directories.add(directory)
+      for (const [directory, updatedAt] of this.workspaceCache.activity) record(directory, updatedAt)
     } else if (this.primaryCtx()) {
       try {
         const ctx = this.primaryCtx()!
-        const dirs = new Set<string>()
+        const discovered = new Map<string, number>()
         let cursor: string | undefined
         for (let batch = 0; batch < SESSION_COUNT_MAX_PAGES; batch += 1) {
           const result = await ctx.session.list({
@@ -2679,19 +2690,26 @@ export class Hub {
           const items = (result.data ?? []) as unknown as SessionInfoLike[]
           for (const item of items) {
             const directory = item.location?.directory
-            if (directory) dirs.add(directory)
+            if (directory) {
+              discovered.set(directory, Math.max(discovered.get(directory) ?? 0, sessionActivity(item)))
+            }
             this.rememberSessionDirectory(item.id, directory)
           }
           cursor = result.cursor?.next ?? undefined
           if (!cursor || items.length < SESSION_COUNT_CHUNK) break
         }
-        this.workspaceCache = { at: Date.now(), directories: [...dirs] }
-        for (const directory of dirs) directories.add(directory)
+        this.workspaceCache = { at: Date.now(), activity: discovered }
+        for (const [directory, updatedAt] of discovered) record(directory, updatedAt)
       } catch (error) {
         this.reportProblem("读取工作区列表失败", error)
       }
     }
-    return [...directories].sort()
+    return [...activity.entries()]
+      .sort(([directoryA, updatedA], [directoryB, updatedB]) => {
+        if (updatedA !== updatedB) return updatedB - updatedA
+        return directoryA < directoryB ? -1 : directoryA > directoryB ? 1 : 0
+      })
+      .map(([directory]) => directory)
   }
 
   async addWorkspace(directory: string): Promise<void> {
