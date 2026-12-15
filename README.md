@@ -110,6 +110,10 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 
 更换 `appId` 后插件会自动清理旧的 `open_id` 与 `chat_id`；`email` 解析失败时插件会拒绝所有消息并在 TUI 状态里显示错误，不会把首个陌生私聊当成配置用户。
 
+> [!WARNING]
+> 首次正常配置无需额外操作；但如果在**同一个 `appId`** 下更换接收者（修改 `receiverId`、`receiverType` 或邮箱，也就是不更换飞书机器人/智能体的情况下，只是换了个机器人/智能体的用户），状态文件里的 `receiverOpenId` 与 `lastChatId` 不会自动清理：旧接收者仍可能被当成配置用户并继续收到消息，新接收者可能被拒绝。
+> 更换接收者时，请先停止 OpenCode 服务，并至少删除 `~/.config/opencode/opencode-feishu-remote-state.json` 中的 `receiverOpenId` 和 `lastChatId` 两个字段（或直接删除整个状态文件），再重新启动；或者同时更换 `appId`。
+
 ### 配置飞书后台
 
 1. 能力：添加机器人。
