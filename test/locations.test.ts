@@ -17,12 +17,13 @@ describe("LocationRouter", () => {
     expect(router.get(join(root, "b", "..", "b"))).toBe(ctxB)
   })
 
-  test("目录大小写与尾部分隔符不影响解析", () => {
+  test("目录尾部分隔符不影响解析，Windows 下大小写不敏感", () => {
     const router = new LocationRouter<typeof ctxA>()
     router.register(ctxA)
 
     const upper = ctxA.location.directory.toUpperCase()
-    expect(router.get(upper)).toBe(ctxA)
+    if (process.platform === "win32") expect(router.get(upper)).toBe(ctxA)
+    else expect(router.get(upper)).toBeUndefined()
     expect(router.get(`${ctxA.location.directory}${process.platform === "win32" ? "\\" : "/"}`)).toBe(ctxA)
   })
 
