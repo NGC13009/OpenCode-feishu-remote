@@ -49,8 +49,10 @@
 从 [npm](https://www.npmjs.com/package/opencode-feishu-remote) 安装：
 
 ```bash
-opencode plugin add opencode-feishu-remote
+opencode plugin add opencode-feishu-remote@latest
 ```
+
+使用 `@latest` 安装后，OpenCode V2 会在启动时及每 24 小时自动检查、安装并重载新版本。裸名称 `opencode-feishu-remote` 与精确版本会被固定在当前版本，不会自动更新；需要手动更新时可执行 `opencode plugin update opencode-feishu-remote`，或用 `opencode plugin check` 检查是否有更新。
 
 本地开发时也可以直接把目录写进 `opencode.jsonc`。
 

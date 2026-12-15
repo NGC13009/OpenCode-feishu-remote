@@ -147,6 +147,11 @@
 - 图片格式必须按字节判断，不能信扩展名；只有 png/jpeg/gif/webp 直接送 `files`，其余退化为路径占位符。
 - 附件目录取会话所属目录下的 `media.uploadDir`（默认 `.temp/feishu`）；相对路径基准是**会话目录**，不是插件加载目录。
 
+## 插件升级
+
+- OpenCode V2 自行负责插件更新，插件内不要再加升级检查或飞书升级提示。安装规格为 `name@latest`、版本范围或 Git 分支时，OpenCode 会在启动时及每 24 小时自动安装并重载；裸名称（`name`）与精确版本固定不动，只能通过 `opencode plugin check` / `opencode plugin update <name>`、TUI `/plugins` 或桌面端 Extensions 手动更新。因此 README 安装命令必须写 `opencode-feishu-remote@latest`。
+- 本地路径安装（`opencode plugin list` 显示 `local`，开发目录）不会参与自动更新，需要重启 OpenCode 服务加载新代码。
+
 ## 发布
 
 - npm 包名 `opencode-feishu-remote`（官方源）：<https://www.npmjs.com/package/opencode-feishu-remote>；版本以 `package.json` + `CHANGELOG.md` + git tag 三处一致为准。

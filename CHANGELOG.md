@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 安装说明改用 `opencode plugin add opencode-feishu-remote@latest`，由 OpenCode V2 自动检查并更新插件。
+
 ## [1.3.0] - 2026-12-15
 
 ### 新增
