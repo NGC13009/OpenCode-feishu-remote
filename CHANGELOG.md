@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-15
+
+### 新增
+
+- `/help <指令名>` 与 `/commands <指令名>` 查看单条指令详情：支持别名、唯一前缀、前导斜杠与当前项目的 OpenCode 指令，帮助总览顶部同步提示可查看详情。
+
+### 修复
+
+- 插件版本号改为直接读取 `package.json`，修复状态卡与 `/status` 显示过期版本号（如 1.2.0）的问题。
+- 修复目录路由测试在非 Windows 平台的断言。
+
 ## [1.2.1] - 2026-12-15
 
 ### 修复
@@ -73,7 +84,8 @@
 - 面向 OpenCode V2，开发基线为 `v2.5.1`。
 - 镜像不按工作区过滤：本地与其他项目的操作同样会推送到飞书，工作区只决定新建会话与 `/sessions` 列表范围。
 
-[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.0...v1.1.1
