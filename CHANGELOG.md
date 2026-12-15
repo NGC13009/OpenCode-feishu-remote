@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-15
+
+### 修复
+
+- 列表项内的代码块统一去缩进到行首并补齐未闭合围栏，避免飞书卡片渲染时整段省略代码；普通四空格缩进代码块保持原样。
+- 结果卡、AI 回复卡与历史卡的超长正文改为优先按 Markdown 块与代码围栏边界分片，跨片代码块会闭合后重开围栏，截断在代码块中间时自动补全闭合围栏。
+
 ## [1.2.0] - 2026-12-15
 
 ### 新增
@@ -66,7 +73,8 @@
 - 面向 OpenCode V2，开发基线为 `v2.5.1`。
 - 镜像不按工作区过滤：本地与其他项目的操作同样会推送到飞书，工作区只决定新建会话与 `/sessions` 列表范围。
 
-[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.0.0...v1.1.0

@@ -114,6 +114,7 @@
 - 待处理交互在 `InteractionStore`：权限按 requestID、提问按 formID、输入按 sessionID。门禁只读这个注册表；输入模式每个会话一个，10 分钟 TTL，指令会先退出输入模式。
 - 权限与提问必须**先登记再发送**：飞书消息可能在 `sendCard` 返回前就到达用户手里，晚登记会让首次点击落到「该请求已失效」或卡片不刷新，直到后续补登记才恢复。卡片回调自带 `context.open_message_id`（`action.messageID`），刷新、提交与权限结算都要优先用它，不能只依赖登记里的 messageID。
 - 卡片预算统一在 `buildCard` 内做（元素数 190、JSON 27KB、单元素 29k 字符），超限时替换中段元素并留下提示；新卡片不要绕过 `buildCard`。
+- 飞书卡片 Markdown 的代码围栏必须位于行首，围栏前有空格会整段不显示。列表项内缩进的代码块由 `cards/card-markdown.ts` 的 `normalizeCardMarkdown()` 统一去缩进（`sanitizeCard` 在图片清洗前调用）；普通四空格缩进代码块不能误改。所有正文分片/截断统一走 `splitCardMarkdown()`，超长代码块要闭合后重开围栏，禁止再按字符硬切 Markdown。
 - `Sender` 是 per-lane 串行 + 全局槽位限速。过程卡用 `session:<id>` lane；文本/卡片发送要带 `uuid`，媒体发送没有幂等键所以 `retry: false`。
 
 ## 多步卡片流程

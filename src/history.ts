@@ -1,3 +1,5 @@
+import { normalizeCardMarkdown, splitCardMarkdown } from "./cards/card-markdown"
+
 /** 一轮对话的摘要：用户输入与 AI 的可见文本输出（不含思考与工具调用）。 */
 export interface HistoryTurn {
   user: string
@@ -50,12 +52,6 @@ function renderTurn(turn: HistoryTurn, index: number): string {
   ].join("\n\n")
 }
 
-function splitText(text: string, size: number): string[] {
-  const chunks: string[] = []
-  for (let offset = 0; offset < text.length; offset += size) chunks.push(text.slice(offset, offset + size))
-  return chunks
-}
-
 /**
  * 按页宽把轮次摘要装箱；单轮超过一页时在页内切开，并在续页标注轮次。
  * 返回的字符串只包含正文，页码由卡片构造器补充。
@@ -83,13 +79,13 @@ export function paginateHistory(turns: readonly HistoryTurn[], pageSize: number)
   }
 
   turns.forEach((turn, index) => {
-    const block = renderTurn(turn, index)
+    const block = normalizeCardMarkdown(renderTurn(turn, index))
     if (block.length <= limit) {
       append(block)
       return
     }
     flush()
-    const chunks = splitText(block, limit)
+    const chunks = splitCardMarkdown(block, limit)
     chunks.forEach((chunk, chunkIndex) => {
       pages.push(chunkIndex === 0 ? chunk : `*（第 ${index + 1} 轮 · 续）*\n\n${chunk}`)
     })

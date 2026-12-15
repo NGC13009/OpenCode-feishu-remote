@@ -6,6 +6,8 @@
  * 同时保护代码块与行内代码，避免篡改正文中的代码示例。
  */
 
+import { normalizeCardMarkdown, scanFencedCodeBlocks } from "./card-markdown"
+
 export interface MarkdownImage {
   start: number
   end: number
@@ -39,7 +41,7 @@ export function markdownInlineCode(text: string): string {
 
 /** 代码围栏（``` / ~~~）与闭合行内代码跨度；未闭合的反引号不保护后续图片语法。 */
 function protectedRanges(markdown: string): Range[] {
-  const ranges: Range[] = []
+  const ranges: Range[] = scanFencedCodeBlocks(markdown).map((block) => ({ start: block.start, end: block.end }))
   const lines: { start: number; end: number; text: string }[] = []
   let lineStart = 0
   for (let index = 0; index <= markdown.length; index += 1) {
@@ -49,27 +51,11 @@ function protectedRanges(markdown: string): Range[] {
     }
   }
 
-  let fence: { char: string; length: number; start: number } | undefined
   const inlineSegments: Range[] = []
   for (const line of lines) {
-    if (fence) {
-      const close = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(line.text)
-      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) {
-        ranges.push({ start: fence.start, end: line.end })
-        fence = undefined
-      }
-      continue
-    }
-    const open = /^\s{0,3}(`{3,}|~{3,})/.exec(line.text)
-    if (open) {
-      fence = { char: open[1]![0]!, length: open[1]!.length, start: line.start }
-      continue
-    }
+    // 跳过落在已保护围栏里的行；流式输出截断在代码块中间时，后续内容仍按代码字面量处理。
+    if (ranges.some((range) => line.start >= range.start && line.start < range.end)) continue
     inlineSegments.push({ start: line.start, end: line.end })
-  }
-  if (fence) {
-    // 流式输出截断在代码块中间时，后续内容仍按代码字面量处理。
-    ranges.push({ start: fence.start, end: markdown.length })
   }
 
   for (const segment of inlineSegments) {
@@ -334,7 +320,8 @@ export function sanitizeCard(card: Record<string, unknown>, options: { stripKeys
     const record = value as Record<string, unknown>
     const tag = record.tag
     if ((tag === "markdown" || tag === "lark_md") && typeof record.content === "string") {
-      record.content = sanitizeMarkdownImages(record.content, options).text
+      const content = tag === "markdown" ? normalizeCardMarkdown(record.content) : record.content
+      record.content = sanitizeMarkdownImages(content, options).text
     }
     for (const key of Object.keys(record)) walk(record[key])
   }

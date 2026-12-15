@@ -7,6 +7,7 @@ import { formatSystemMemory, type SystemMemory } from "../system"
 import { commandEchoMarkdown, formatContextSize, formatUsageLine, oneLine, truncateHead, type CommandEcho, type UsageInfo } from "../bridge/format"
 import { MODEL_PAGE_SIZE, modelKey, modelPageCount, recentKeys, type ModelRef, type ModelSummary } from "../models"
 import { ACTION, focusButton } from "./actions"
+import { normalizeCardMarkdown, splitCardMarkdown } from "./card-markdown"
 import { markdownInlineCode } from "./markdown-images"
 import type { OmittedImage } from "../card-images"
 import { buildCard, button, COLORS, hr, listRow, md, panel, sessionCardTitle, sessionFooter, type ButtonType, type CardElement } from "./schema"
@@ -392,7 +393,8 @@ export function resultCard(input: {
   omittedImages?: OmittedImage[]
 }): Record<string, unknown> {
   const body = input.text.trim().length > 0 ? input.text.trim() : "（本轮没有文本输出）"
-  const limited = truncateHead(body, input.config.result.maxChars)
+  const normalized = normalizeCardMarkdown(body)
+  const limited = truncateHead(normalized, input.config.result.maxChars)
   const elements: CardElement[] = [md(limited.text)]
   if (limited.omitted > 0) elements.push(md(`…（已省略 ${limited.omitted} 字，完整内容请在本地查看）`))
 
@@ -422,10 +424,10 @@ export function resultCards(input: {
 }): Record<string, unknown>[] {
   const body = input.text.trim().length > 0 ? input.text.trim() : "（本轮没有文本输出）"
   const size = Math.max(100, input.config.result.maxChars)
-  if (body.length <= size) return [resultCard(input)]
+  const normalized = normalizeCardMarkdown(body)
+  if (normalized.length <= size) return [resultCard({ ...input, text: normalized })]
 
-  const chunks: string[] = []
-  for (let offset = 0; offset < body.length; offset += size) chunks.push(body.slice(offset, offset + size))
+  const chunks = splitCardMarkdown(normalized, size)
   return chunks.map((chunk, index) => {
     const last = index === chunks.length - 1
     const elements: CardElement[] = [md(chunk), md(`*第 ${index + 1} / ${chunks.length} 部分*`)]
@@ -464,8 +466,7 @@ export function assistantContextCards(input: {
   const body = input.text.trim()
   if (body.length === 0) return []
   const size = Math.max(100, input.config.result.maxChars)
-  const chunks: string[] = []
-  for (let offset = 0; offset < body.length; offset += size) chunks.push(body.slice(offset, offset + size))
+  const chunks = splitCardMarkdown(body, size)
   return chunks.map((chunk, index) => {
     const last = index === chunks.length - 1
     const elements: CardElement[] = [md(chunk)]
@@ -535,7 +536,8 @@ export function planCard(input: {
   omittedImages?: OmittedImage[]
 }): Record<string, unknown> {
   const body = input.text.trim().length > 0 ? input.text.trim() : "计划已生成。"
-  const limited = truncateHead(body, input.config.result.maxChars)
+  const normalized = normalizeCardMarkdown(body)
+  const limited = truncateHead(normalized, input.config.result.maxChars)
   const elements: CardElement[] = [
     md(limited.text),
     md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`),
