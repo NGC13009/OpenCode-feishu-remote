@@ -151,6 +151,7 @@
 - 发布后 registry 写入与 CDN 只读副本有几分钟延迟；`npm stage list` 为空 + `dist-tags.latest` 已经是目标版本才算真正上线。
 - shields.io 的 `npm/v`、`npm/dm` 各自还有缓存/统计延迟（新包 `dm` 会显示 `package not found or too new`，一两天后才有数字），排查徽章“不正确”时先直接查 registry。
 - GitHub 还没建 release 时，`github/v/release` 徽章会显示 `no releases or repo not found`，用 `github/v/tag/<owner>/<repo>` 代替。
+- 自动发布走 GitHub Actions Trusted Publishing（`.github/workflows/publish.yml`，`publish.yml` 已在 npm 包设置里登记）：推送与 `package.json` 版本一致的 `v*` tag 触发，先校验版本一致、类型检查、测试，再直接 `npm publish`，不使用也不接受 `NPM_TOKEN`。本地 `npm trust` 若报 401，先 `npm login --registry=https://registry.npmjs.org`（CLI 会话很短，bypass-2FA token 不能做 trust 操作）。推送 tag 前必须按 `.agents/skills/发布检查清单/SKILL.md` 逐项确认。
 
 ## 任务收尾
 

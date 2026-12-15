@@ -3,6 +3,7 @@
 [![GitHub](https://img.shields.io/badge/GitHub-NGC13009%2FOpenCode--feishu--remote-181717?logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote)
 [![npm](https://img.shields.io/npm/v/opencode-feishu-remote?logo=npm&label=npm)](https://www.npmjs.com/package/opencode-feishu-remote)
 [![tag](https://img.shields.io/github/v/tag/NGC13009/OpenCode-feishu-remote?label=tag&logo=github)](https://github.com/NGC13009/OpenCode-feishu-remote/releases)
+[![CI/CD](https://img.shields.io/github/actions/workflow/status/NGC13009/OpenCode-feishu-remote/publish.yml?label=CI%2FCD&logo=githubactions)](https://github.com/NGC13009/OpenCode-feishu-remote/actions/workflows/publish.yml)
 [![license](https://img.shields.io/badge/license-GPL--3.0--only-green)](./LICENSE)
 
 把 OpenCode V2 的能力延伸到飞书：使用任意手机或者电脑上的飞书作为 OpenCode 的另一个客户端。
