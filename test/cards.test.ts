@@ -154,6 +154,46 @@ describe("交互卡片", () => {
     expect(text).toContain("github")
   })
 
+  test("通配符权限卡展示权限范围与 AI 尝试执行的指令", () => {
+    const card = permissionCard({
+      requestID: "req_wildcard_cmd",
+      sessionID: "ses_1",
+      sessionTitle: "执行指令",
+      isFocus: true,
+      action: "shell",
+      resources: ["*"],
+      toolCall: {
+        name: "bash",
+        input: { command: "rm -rf .temp/build && bun test", description: "清理并测试" },
+      },
+    })
+    const text = JSON.stringify(bodyElements(card))
+    expect(text).toContain("权限范围")
+    expect(text).toContain("通配符")
+    expect(text).toContain("AI 尝试执行的指令")
+    expect(text).toContain("```shell")
+    expect(text).toContain("rm -rf .temp/build && bun test")
+    expect(text).not.toContain("**命令**")
+  })
+
+  test("通配符权限卡的工具输入不是命令时以 JSON 代码块展示", () => {
+    const card = permissionCard({
+      requestID: "req_wildcard_tool",
+      sessionID: "ses_1",
+      sessionTitle: "自定义工具",
+      isFocus: true,
+      action: "custom.tool",
+      resources: ["*"],
+      toolCall: { name: "custom.tool", input: { target: "demo", count: 2 } },
+    })
+    const text = JSON.stringify(bodyElements(card))
+    expect(text).toContain("权限范围")
+    expect(text).toContain("```json")
+    expect(text).toContain("target")
+    expect(text).toContain("demo")
+    expect(text).toContain("custom.tool")
+  })
+
   test("权限卡把搜索类元数据补充为可读键值", () => {
     const card = permissionCard({
       requestID: "req_6",

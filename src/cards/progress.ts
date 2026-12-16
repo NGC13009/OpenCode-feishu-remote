@@ -151,6 +151,13 @@ export class ProgressCard {
     tool.detail = summarizeToolInput(tool.name, input)
   }
 
+  /** 本条工具调用的名称与输入；权限卡在通配符场景下用它还原 AI 实际尝试执行的内容。 */
+  toolCall(id: string): { name: string; input?: unknown } | undefined {
+    const tool = this.tools.get(id)
+    if (!tool) return undefined
+    return { name: tool.name, input: tool.input }
+  }
+
   toolFinished(id: string, failed: boolean, content: unknown, maxOutputChars: number): void {
     const tool = this.tools.get(id)
     if (!tool) return

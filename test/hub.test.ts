@@ -159,6 +159,75 @@ describe("交互卡片附带 AI 正文", () => {
     expect(JSON.stringify(patched)).not.toContain("这是一段很长的执行说明")
   })
 
+  test("通配符权限请求从过程卡工具输入还原执行指令，结算后仍保留", async () => {
+    const { hub, sent, patches } = contextHub()
+    const card = seedProgress(hub, "准备清理构建目录。")
+    card.toolCalled("call_1", { command: "rm -rf .temp/build && bun test" })
+    card.messageID = "om_progress"
+
+    await (hub as any).onPermissionAsked(
+      {
+        sessionID: "ses_1",
+        id: "req_wildcard",
+        action: "shell",
+        resources: ["*"],
+        source: { type: "tool", messageID: "msg_1", id: "call_1" },
+      },
+      hub.getConfig(),
+    )
+
+    const sentText = JSON.stringify(sent[0]?.card)
+    expect(sentText).toContain("权限范围")
+    expect(sentText).toContain("AI 尝试执行的指令")
+    expect(sentText).toContain("rm -rf .temp/build && bun test")
+
+    await (hub as any).onPermissionReplied({ requestID: "req_wildcard", reply: "once" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const settledText = JSON.stringify(patches.at(-1)?.card)
+    expect(settledText).toContain("rm -rf .temp/build && bun test")
+    expect(settledText).not.toContain('"a":"perm"')
+  })
+
+  test("过程卡未记录工具输入时从会话消息中查找通配符权限对应的工具调用", async () => {
+    const { hub, sent } = contextHub()
+    ;(hub as any).locations.register({
+      location: { directory: "E:/workspace" },
+      session: {
+        get: async () => ({ id: "ses_1", title: "修复登录", location: { directory: "E:/workspace" } }),
+        context: async () => [
+          { type: "user", text: "执行清理" },
+          {
+            id: "msg_tool",
+            type: "assistant",
+            content: [
+              {
+                type: "tool",
+                id: "call_ctx",
+                name: "shell",
+                state: { status: "running", input: { command: "Remove-Item -Recurse .temp/build" } },
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    await (hub as any).onPermissionAsked(
+      {
+        sessionID: "ses_1",
+        id: "req_wildcard_ctx",
+        action: "shell",
+        resources: ["*"],
+        source: { type: "tool", messageID: "msg_tool", id: "call_ctx" },
+      },
+      hub.getConfig(),
+    )
+
+    const text = JSON.stringify(sent.at(-1)?.card)
+    expect(text).toContain("AI 尝试执行的指令")
+    expect(text).toContain("Remove-Item -Recurse .temp/build")
+  })
+
   test("权限请求在发送卡片前就已登记，早期点击不会失效", async () => {
     const { hub } = contextHub()
     let duringSend: string | undefined

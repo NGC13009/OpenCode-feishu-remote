@@ -432,7 +432,7 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 | 3 | 计划卡 | `🎯 焦点会话 · 🟠 计划完成 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | plan agent 完成一轮 |
 | 4 | 错误卡 | `🎯 焦点会话 · 🔴 出错 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#f54a45;color:#1f2329">红</span> | 本轮失败，`notifications.error` |
 | 5 | 取消卡 | `🎯 焦点会话 · ⚪ 已取消 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本轮中断，`notifications.interrupted` |
-| 6 | 权限请求 | `💬 其他会话 · 🟣 权限请求 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#7f3bf5;color:#fff">紫</span> | 需要批准命令、文件或网络操作，卡片会列出具体路径、命令、文件改动或工具输入 |
+| 6 | 权限请求 | `💬 其他会话 · 🟣 权限请求 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#7f3bf5;color:#fff">紫</span> | 需要批准命令、文件或网络操作，卡片会列出具体路径、命令、文件改动或工具输入；资源为通配符 `*` 时展示「权限范围」并还原 AI 实际尝试执行的指令或工具输入（代码块） |
 | 7 | 权限结果 | `💬 其他会话 · ⚪ 已允许一次 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 点击允许或拒绝后，原卡片就地更新；保留动作、路径、命令、文件改动与工具输入，只移除操作按钮；状态包括 `已允许一次`、`已始终允许`、`已拒绝`、`已取消`、`已失效` |
 | 8 | 提问卡 | `💬 其他会话 · ⌨️ 需要回答 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ffc60a;color:#1f2329">黄</span> | 结构化提问，`notifications.question` |
 | 9 | 提问结果 | `💬 其他会话 · ⚪ 已回复 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 回答或取消后原卡片就地更新：保留题目与已选答案，回答类按钮全部置灰不可点；状态包括 `已回复`、`已取消`、`已失效` |
@@ -475,7 +475,7 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 
 提问卡只在卡片底部提供一个「提交回答」按钮。多选字段的选项按钮只负责切换选中状态，不会再为每个字段生成单独的确认按钮，也不会在选中或输入后自动提交；所有题目都准备好后，由底部这一个按钮统一提交。回答结束后，题目仍然排在答案之前，方便回看“问了什么、答了什么”。
 
-权限卡允许或拒绝后会保留动作、路径、命令、文件改动与工具输入，只移除允许、始终允许、拒绝和取消按钮，避免用户忘记刚才批准了什么。
+权限卡允许或拒绝后会保留动作、路径、命令、文件改动、工具输入以及通配符场景下还原的执行内容，只移除允许、始终允许、拒绝和取消按钮，避免用户忘记刚才批准了什么。通配符权限的执行内容优先取过程卡已记录的工具输入，进程内没有时再按事件里的 `source`（`messageID` + 工具调用 ID）从会话消息查找对应的工具调用，避免权限事件本身只有 `resources: ["*"]` 时用户无法判断 AI 想执行什么。
 
 `/card` 统一管理过程卡的外观开关，只影响插件渲染，不改变 OpenCode 的推理或工具行为：
 

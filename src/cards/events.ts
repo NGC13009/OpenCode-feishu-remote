@@ -64,6 +64,12 @@ export interface FormView {
 export const CONTEXT_INLINE_MAX_CHARS = 800
 const CONTEXT_PANEL_TITLE = "💬 AI 之前的回复"
 
+/** 权限请求对应的工具调用；资源为通配符时用来展示 AI 实际尝试执行的内容。 */
+export interface PermissionToolCall {
+  name: string
+  input?: unknown
+}
+
 /** 权限请求的完整内容；结算时用它重绘，保留批准/拒绝前看到的细节。 */
 export interface PermissionView {
   requestID: string
@@ -74,6 +80,8 @@ export interface PermissionView {
   resources: string[]
   message?: string
   metadata?: Record<string, unknown>
+  /** 工具调用来源对应的名称与输入；仅当权限资源无法给出具体范围时补充。 */
+  toolCall?: PermissionToolCall
   directory?: string
   /** AI 在请求权限前的正文；短内容直接嵌入，过长时由调用方单独发送。 */
   context?: string
@@ -233,6 +241,41 @@ function permissionDiffText(metadata: Record<string, unknown>): string | undefin
   return blocks.length > 0 ? blocks.join("\n\n") : undefined
 }
 
+/** 权限资源只有通配符时，OpenCode 没有识别出具体范围，需要用实际工具调用补充确认信息。 */
+function isWildcardResources(resources: readonly string[]): boolean {
+  return resources.length > 0 && resources.every((item) => item.trim() === "*")
+}
+
+/** 通配符权限对应的工具调用：命令类工具放进 shell 代码块，其余工具放进 JSON 代码块。 */
+function permissionToolCallElements(call: PermissionToolCall | undefined): CardElement[] {
+  if (!call) return []
+  let parsed: unknown = call.input
+  if (typeof parsed === "string") {
+    try {
+      const candidate: unknown = JSON.parse(parsed)
+      if (typeof candidate === "object" && candidate !== null) parsed = candidate
+    } catch {
+      // 不是 JSON 的原始输入按字符串展示。
+    }
+  }
+  const record =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined
+  const command = record
+    ? [record.command, record.cmd].find((value): value is string => typeof value === "string" && value.trim().length > 0)
+    : undefined
+  const tool = call.name.trim() ? `（工具 \`${oneLine(call.name, 80)}\`）` : ""
+  if (command) {
+    return [md(`**AI 尝试执行的指令**${tool}\n\n${permissionCode("shell", command)}`)]
+  }
+  if (parsed === undefined || parsed === null || (typeof parsed === "string" && parsed.trim().length === 0)) {
+    return call.name.trim() ? [md(`**AI 尝试调用的工具**：\`${oneLine(call.name, 80)}\``)] : []
+  }
+  const content = typeof parsed === "string" ? parsed : permissionJson(parsed)
+  return [md(`**AI 尝试执行的内容**${tool}\n\n${permissionCode("json", content)}`)]
+}
+
 /** 元数据里的细节：工具输入、命令、diff 与其余键值，尽量让用户看到完整上下文。 */
 function permissionMetadataElements(metadata: Record<string, unknown> | undefined): CardElement[] {
   if (!metadata) return []
@@ -265,8 +308,11 @@ export function permissionCard(input: PermissionView, settled?: string): Record<
     ...omittedImageElements(input.sessionID, input.contextOmittedImages),
   ]
   elements.push(md(`**动作**：${permissionActionText(input.action)}`))
+  const wildcard = isWildcardResources(input.resources)
   if (input.resources.length > 0) {
-    if (input.action === "shell") {
+    if (wildcard) {
+      elements.push(md("**权限范围**：`*`（通配符，OpenCode 无法识别具体范围）"))
+    } else if (input.action === "shell") {
       elements.push(md(`**命令**\n\n${permissionCode("shell", input.resources.join("\n\n"))}`))
     } else {
       const shown = input.resources.slice(0, 20)
@@ -275,6 +321,7 @@ export function permissionCard(input: PermissionView, settled?: string): Record<
       elements.push(md(`**${permissionResourceLabel(input.action)}**\n${lines.join("\n")}`))
     }
   }
+  elements.push(...permissionToolCallElements(input.toolCall))
   if (input.message) elements.push(md(`**说明**：${input.message}`))
   elements.push(...permissionMetadataElements(input.metadata))
   if (settled) {

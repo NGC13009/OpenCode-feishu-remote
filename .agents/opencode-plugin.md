@@ -55,6 +55,7 @@
 - `resources` 为 `*` 时（典型是 MCP 工具）卡片必须回退展示 `metadata.input`，否则用户不知道要批准什么。
 - 权限卡要同时给出动作、路径/命令、改动内容与其余元数据；只显示动作和 `resources` 在通配符场景下无法让用户判断。
 - 权限结算不能退回只显示「已允许一次」的简单卡：用 `PermissionView` 重绘灰卡，保留动作、路径、命令、diff 与工具输入，只移除允许/拒绝/取消按钮，方便用户回看刚才批准了什么。
+- `permission.asked` 的 `resources` 为通配符 `*` 时，事件本身没有可读范围，但可带 `source: { type: "tool", messageID, id }` 指向触发它的工具调用：优先用 `ProgressCard.toolCall(id)` 取过程卡已记录的输入（与 TUI 同源、先于持久化），没有时再用 `ctx.session.context()` 按 `messageID` + 工具调用 `id` 查 assistant 消息里的 `tool` part；卡片还原成「AI 尝试执行的指令」（`command`/`cmd` 用 shell 代码块，其余用 JSON 代码块），并把资源行改为「权限范围：`*`（通配符…）」而不是把 `*` 当命令展示；来源解析结果必须存进 `PermissionView.toolCall`，结算灰卡也要保留。
 
 ## 提问与表单
 

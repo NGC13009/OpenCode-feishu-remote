@@ -1788,18 +1788,26 @@ export class Hub {
       config,
       directory,
     })
+    const resources = Array.isArray(data.resources) ? data.resources.map(String) : []
+    const metadata =
+      typeof data.metadata === "object" && data.metadata !== null && !Array.isArray(data.metadata)
+        ? (data.metadata as Record<string, unknown>)
+        : undefined
+    const wildcard = resources.length > 0 && resources.every((item) => item.trim() === "*")
+    const hasMetadataDetail =
+      metadata?.input !== undefined || (typeof metadata?.command === "string" && metadata.command.trim().length > 0)
+    const toolCall =
+      wildcard && !hasMetadataDetail ? await this.resolvePermissionToolCall(sessionID, data.source) : undefined
     const view: PermissionView = {
       requestID,
       sessionID,
       sessionTitle: title,
       isFocus: this.state.focusSessionID === sessionID,
       action: String(data.action ?? "unknown"),
-      resources: Array.isArray(data.resources) ? data.resources.map(String) : [],
+      resources,
       message: typeof data.message === "string" ? data.message : undefined,
-      metadata:
-        typeof data.metadata === "object" && data.metadata !== null && !Array.isArray(data.metadata)
-          ? (data.metadata as Record<string, unknown>)
-          : undefined,
+      metadata,
+      toolCall,
       directory,
       context: context.text,
       contextSeparate: context.separate,
@@ -1813,6 +1821,42 @@ export class Hub {
     logInfo(`权限卡片已发送：${requestID}（${messageID ?? "失败"}）`)
     const contextDelivered = context.delivered || Boolean(messageID && context.text)
     if (contextDelivered) this.markAssistantContextDelivered(sessionID, context.end)
+  }
+
+  /**
+   * 通配符权限没有携带具体资源时，按事件里的工具调用来源还原 AI 实际尝试执行的内容。
+   * 优先读过程卡已记录的输入（与 TUI 同源、早于消息持久化），进程内没有时再查会话消息。
+   */
+  private async resolvePermissionToolCall(
+    sessionID: string,
+    source: unknown,
+  ): Promise<PermissionView["toolCall"]> {
+    if (typeof source !== "object" || source === null) return undefined
+    const record = source as Record<string, unknown>
+    if (record.type !== "tool" || typeof record.id !== "string" || record.id.length === 0) return undefined
+    const callID = record.id
+    const recorded = this.progress.get(sessionID)?.card.toolCall(callID)
+    if (recorded?.input !== undefined) return recorded
+    const messageID = typeof record.messageID === "string" ? record.messageID : undefined
+    try {
+      const ctx = this.ctxForSession(sessionID)
+      if (!ctx || typeof ctx.session.context !== "function") return undefined
+      const result = await ctx.session.context({ sessionID })
+      const messages = Array.isArray(result) ? result : []
+      for (const raw of messages) {
+        const message = raw as any
+        if (message?.type !== "assistant" || (messageID && message.id !== messageID)) continue
+        const content = Array.isArray(message.content) ? message.content : []
+        for (const part of content) {
+          if (part?.type !== "tool" || part.id !== callID) continue
+          const name = typeof part.name === "string" && part.name.trim() ? part.name : "tool"
+          return { name, input: part.state?.input }
+        }
+      }
+    } catch (error) {
+      this.reportProblem("读取权限对应的工具调用失败", error)
+    }
+    return recorded
   }
 
   permissionSession(requestID: string): string | undefined {
