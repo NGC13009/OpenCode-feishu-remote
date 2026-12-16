@@ -319,8 +319,9 @@ describe("交互卡片附带 AI 正文", () => {
 
     const card = patches.at(-1)?.card
     expect(card).toBeDefined()
-    expect((card?.header as any)?.title?.content).toContain("⚪ 已允许一次")
+    expect((card?.header as any)?.title?.content).toBe("🎯⚪ · 修复登录")
     const text = JSON.stringify(card)
+    expect(text).toContain("🎯 焦点 · ⚪ 已允许一次")
     expect(text).toContain("bun test")
     expect(text).not.toContain('"a":"perm"')
     expect(text).not.toContain('"a":"cancel"')

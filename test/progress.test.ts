@@ -16,7 +16,7 @@ describe("过程卡", () => {
 
     const rendered = card.render(DEFAULT_CONFIG)
     expect((rendered.header as any).template).toBe("grey")
-    expect((rendered.header as any).title.content).toBe("🎯 焦点会话 · ⏳ 运行中 · 修复登录")
+    expect((rendered.header as any).title.content).toBe("🎯⏳ · 修复登录")
     expect((rendered.header as any).title.content).toContain("修复登录")
     const panel = elements(rendered).find((item) => item.tag === "collapsible_panel")
     expect(panel?.expanded).toBe(true)
@@ -65,22 +65,24 @@ describe("过程卡", () => {
     card.toolStarted("call_1", "bash")
     const config = { ...DEFAULT_CONFIG, mirror: { ...DEFAULT_CONFIG.mirror, tools: "none" as const } }
     const rendered = JSON.stringify(card.render(config))
-    expect(rendered).not.toContain("执行过程")
+    expect(rendered).not.toContain("执行过程 ·")
+    expect(elements(card.render(config)).some((item) => item.tag === "collapsible_panel")).toBe(false)
   })
 
-  test("所有状态的标题都用灰色，状态文字区分结果", () => {
-    const cases: { status: "running" | "done" | "error" | "cancelled"; statusText: string }[] = [
-      { status: "running", statusText: "⏳ 运行中" },
-      { status: "done", statusText: "🟢 已完成" },
-      { status: "error", statusText: "🔴 出错" },
-      { status: "cancelled", statusText: "⚪ 已取消" },
+  test("所有状态的标题都用灰色，状态图标区分结果并与底部归属一致", () => {
+    const cases: { status: "running" | "done" | "error" | "cancelled"; icon: string; footer: string }[] = [
+      { status: "running", icon: "⏳", footer: "🎯 焦点 · ⏳ 工作中 · 执行过程" },
+      { status: "done", icon: "⭕", footer: "🎯 焦点 · ⭕ 完成 · 执行过程" },
+      { status: "error", icon: "🔴", footer: "🎯 焦点 · 🔴 出错 · 执行过程" },
+      { status: "cancelled", icon: "⚪", footer: "🎯 焦点 · ⚪ 已取消 · 执行过程" },
     ]
     for (const item of cases) {
       const card = new ProgressCard("ses_1", { title: "修复登录", isFocus: true })
       card.finish(item.status)
       const rendered = card.render(DEFAULT_CONFIG)
       expect((rendered.header as any).template).toBe("grey")
-      expect((rendered.header as any).title.content).toBe(`🎯 焦点会话 · ${item.statusText} · 修复登录`)
+      expect((rendered.header as any).title.content).toBe(`🎯${item.icon} · 修复登录`)
+      expect(JSON.stringify(elements(rendered))).toContain(item.footer)
     }
   })
 
@@ -92,7 +94,7 @@ describe("过程卡", () => {
 
     const rendered = card.render(DEFAULT_CONFIG)
     expect((rendered.header as any).template).toBe("grey")
-    expect((rendered.header as any).title.content).toBe("🎯 焦点会话 · 🟢 已完成 · 修复登录")
+    expect((rendered.header as any).title.content).toBe("🎯⭕ · 修复登录")
     const panel = elements(rendered).find((item) => item.tag === "collapsible_panel")
     expect(panel?.expanded).toBe(false)
     expect(JSON.stringify(panel)).toContain("已折叠")
@@ -145,7 +147,7 @@ describe("过程卡", () => {
   test("非焦点会话带醒目提示与切换按钮", () => {
     const card = new ProgressCard("ses_2", { title: "另一个会话", isFocus: false })
     const rendered = card.render(DEFAULT_CONFIG)
-    expect((rendered.header as any).title.content).toBe("💬 其他会话 · ⏳ 运行中 · 另一个会话")
+    expect((rendered.header as any).title.content).toBe("💬⏳ · 另一个会话")
     const text = JSON.stringify(elements(rendered))
     expect(text).toContain("切换到会话：另一个会话")
     expect(text).toContain("ses_2")
@@ -163,7 +165,8 @@ describe("过程卡", () => {
     // 用量行与归属信息之间用分隔线隔开。
     expect(items[footerIndex - 1]?.tag).toBe("hr")
     const footer = JSON.stringify(items[footerIndex])
-    expect(footer).toContain("💬 会话：另一个会话")
+    expect(footer).toContain("💬 其他 · ⏳ 工作中 · 执行过程")
+    expect(footer).toContain("📋 会话：另一个会话")
     expect(footer).toContain("📂 工作区：")
     expect(footer).toContain('"text_size":"notation"')
     expect(footer).toContain('"text_color":"grey"')
@@ -174,7 +177,8 @@ describe("过程卡", () => {
     const card = new ProgressCard("ses_1", { title: "当前会话", isFocus: true })
     const text = JSON.stringify(elements(card.render(DEFAULT_CONFIG)))
     expect(text).not.toContain("切换到")
-    expect(text).toContain("🎯 会话：当前会话")
+    expect(text).toContain("🎯 焦点 · ⏳ 工作中 · 执行过程")
+    expect(text).toContain("📋 会话：当前会话")
   })
 
   test("每条工具都带状态图标与身份图标", () => {

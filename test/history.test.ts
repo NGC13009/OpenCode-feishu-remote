@@ -85,9 +85,10 @@ describe("历史卡片", () => {
     expect(cards.length).toBeGreaterThan(1)
     expect(cardText(cards[0]!)).not.toContain("第 2 轮")
     cards.forEach((card, index) => {
-      expect(cardText(card)).toContain(`历史 ${index + 1}/${cards.length}`)
+      expect(cardText(card)).toContain(`🎯📜 · 修复登录 · ${index + 1}/${cards.length}`)
       expect(cardText(card)).toContain(`第 ${index + 1} / ${cards.length} 页`)
-      expect(cardText(card)).toContain("🎯 会话：修复登录")
+      expect(cardText(card)).toContain("🎯 焦点 · 📜 历史")
+      expect(cardText(card)).toContain("📋 会话：修复登录")
       expect(cardText(card)).toContain("📂 工作区：`E:/workspace`")
     })
   })

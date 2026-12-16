@@ -167,13 +167,14 @@ describe("重试提醒卡片", () => {
       state: "retrying",
     })
     expect((retrying.header as any).template).toBe("orange")
-    expect((retrying.header as any).title.content).toBe("🎯 焦点会话 · 🟠 重试中 · 修复登录")
+    expect((retrying.header as any).title.content).toBe("🎯🟠 · 修复登录")
     const retryingText = JSON.stringify(retrying)
     expect(retryingText).toContain("HTTP 429：Too many requests")
     expect(retryingText).toContain("第 1 次")
     expect(retryingText).toContain("约 30 秒后重试")
     expect(retryingText).toContain("lbz/deepseek-v4.1-flash")
-    expect(retryingText).toContain("🎯 会话：修复登录")
+    expect(retryingText).toContain("🎯 焦点 · 🟠 重试中")
+    expect(retryingText).toContain("📋 会话：修复登录")
 
     const recovered = retryCard({
       sessionID: "ses_1",
@@ -185,10 +186,11 @@ describe("重试提醒卡片", () => {
       state: "recovered",
     })
     expect((recovered.header as any).template).toBe("green")
-    expect((recovered.header as any).title.content).toBe("🎯 焦点会话 · 🟢 已恢复 · 修复登录")
+    expect((recovered.header as any).title.content).toBe("🎯🟢 · 修复登录")
     const recoveredText = JSON.stringify(recovered)
     expect(recoveredText).toContain("已重试成功")
     expect(recoveredText).toContain("HTTP 429：Too many requests")
+    expect(recoveredText).toContain("🎯 焦点 · 🟢 已恢复")
     expect(recoveredText).toContain("📂 工作区：")
   })
 })
@@ -220,8 +222,9 @@ describe("重试事件推送", () => {
 
     expect(sentCards).toHaveLength(1)
     const first = sentCards[0]!
-    expect((first.header as any).title.content).toContain("🟠 重试中")
+    expect((first.header as any).title.content).toBe("🎯🟠 · 修复登录")
     expect((first.header as any).template).toBe("orange")
+    expect(JSON.stringify(first)).toContain("🎯 焦点 · 🟠 重试中")
     expect(JSON.stringify(first)).toContain("HTTP 429：Too many requests")
     expect(JSON.stringify(first)).toContain("第 1 次")
     expect(JSON.stringify(first)).toContain("约 30 秒后重试")
@@ -247,8 +250,9 @@ describe("重试事件推送", () => {
 
     expect(patched).toHaveLength(1)
     expect(patched[0]?.messageID).toBe("om_1")
-    expect((patched[0]?.card.header as any).title.content).toContain("🟢 已恢复")
+    expect((patched[0]?.card.header as any).title.content).toBe("🎯🟢 · 修复登录")
     expect((patched[0]?.card.header as any).template).toBe("green")
+    expect(JSON.stringify(patched[0]?.card)).toContain("🎯 焦点 · 🟢 已恢复")
     expect(JSON.stringify(patched[0]?.card)).toContain("HTTP 429：Too many requests")
     expect(JSON.stringify(patched[0]?.card)).toContain("重试：第 2 次")
     expect(JSON.stringify(progress.render(DEFAULT_CONFIG))).not.toContain("模型请求失败")
@@ -314,8 +318,9 @@ describe("重试事件推送", () => {
     await tick()
 
     expect(patched).toHaveLength(1)
-    expect((patched[0]?.card.header as any).title.content).toContain("🔴 未恢复")
+    expect((patched[0]?.card.header as any).title.content).toBe("🎯🔴 · 修复登录")
     expect((patched[0]?.card.header as any).template).toBe("red")
+    expect(JSON.stringify(patched[0]?.card)).toContain("🔴 未恢复")
     expect(sentCards.some((card) => JSON.stringify(card).includes("🔴 出错"))).toBe(true)
   })
 
@@ -343,8 +348,9 @@ describe("重试事件推送", () => {
     await tick(30)
 
     expect(sentCards).toHaveLength(1)
-    expect((sentCards[0]?.header as any).title.content).toContain("🟢 已恢复")
+    expect((sentCards[0]?.header as any).title.content).toBe("🎯🟢 · 修复登录")
     expect((sentCards[0]?.header as any).template).toBe("green")
+    expect(JSON.stringify(sentCards[0])).toContain("🟢 已恢复")
     expect(patched).toHaveLength(0)
   })
 

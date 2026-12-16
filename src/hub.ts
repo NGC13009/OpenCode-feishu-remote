@@ -15,7 +15,7 @@ import { FeishuClient, fileSize, isImagePath, type IncomingCardAction, type Inco
 import { Sender } from "./feishu/sender"
 import { Reactions } from "./feishu/reactions"
 import { ACTION, focusButton, isPickerAction, isRecoveryAction, isTargetChangeAction } from "./cards/actions"
-import { buildCard, sessionCardTitle, sessionFooter } from "./cards/schema"
+import { buildCard, sessionCardTitle, sessionFooter, SESSION_STATUS } from "./cards/schema"
 import { sanitizeCard, sanitizeMarkdownImages, markdownInlineCode } from "./cards/markdown-images"
 import { cardToMarkdown } from "./cards/fallback"
 import { CardImageStore, type OmittedImage, type PreparedCardImages } from "./card-images"
@@ -1757,7 +1757,7 @@ export class Hub {
         isFocus: this.state.focusSessionID === sessionID,
         text: "新会话已创建。",
         files: [],
-        heading: "🆕 新会话",
+        status: SESSION_STATUS.newSession,
         directory: info?.location?.directory,
       }),
     )
@@ -1897,11 +1897,12 @@ export class Hub {
       const elements: Record<string, unknown>[] = [
         { tag: "markdown", content: `**${label}**（可能来自本地 TUI 或其他客户端）` },
       ]
-      const footer = sessionFooter({ sessionTitle, directory, isFocus })
+      const status = { icon: "⚪", label }
+      const footer = sessionFooter({ sessionTitle, directory, isFocus, status })
       if (footer) elements.push(footer)
       if (!isFocus && sessionID) elements.push(focusButton(sessionID, sessionTitle))
       card = buildCard({
-        title: sessionCardTitle({ isFocus, status: `⚪ ${label}`, sessionTitle }),
+        title: sessionCardTitle({ isFocus, status, sessionTitle }),
         template: "grey",
         elements,
       })

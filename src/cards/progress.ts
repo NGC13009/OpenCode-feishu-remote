@@ -1,7 +1,7 @@
 import type { RemoteConfig } from "../config"
 import { formatDuration, formatUsageLine, oneLine, summarizeToolInput, summarizeToolOutput, tailLines, toolEmoji, toolStatusIcon, truncateHead, truncateTail, type UsageInfo } from "../bridge/format"
 import { formatRetryWait } from "../session-error"
-import { buildCard, hr, md, panel, sessionCardTitle, sessionFooter, COLORS, type CardElement } from "./schema"
+import { buildCard, hr, md, panel, sessionCardTitle, sessionFooter, COLORS, SESSION_STATUS, type CardElement, type SessionCardStatus } from "./schema"
 import { focusButton } from "./actions"
 
 export type ProgressStatus = "running" | "done" | "error" | "cancelled"
@@ -25,11 +25,11 @@ export interface ProgressMeta {
   directory?: string
 }
 
-const STATUS_TEXT: Record<ProgressStatus, string> = {
-  running: "⏳ 运行中",
-  done: "🟢 已完成",
-  error: "🔴 出错",
-  cancelled: "⚪ 已取消",
+const STATUS_META: Record<ProgressStatus, SessionCardStatus> = {
+  running: SESSION_STATUS.progressRunning,
+  done: SESSION_STATUS.progressDone,
+  error: SESSION_STATUS.progressError,
+  cancelled: SESSION_STATUS.progressCancelled,
 }
 
 /**
@@ -356,10 +356,12 @@ export class ProgressCard {
     if (noteParts.some((item) => item.length > 0)) {
       elements.push(md(`*${noteParts.filter((item) => item.length > 0).join(" · ")}*`))
     }
+    const status = STATUS_META[this.status]
     const footer = sessionFooter({
       sessionTitle: this.meta.title,
       directory: this.meta.directory,
       isFocus: this.meta.isFocus,
+      status,
     })
     if (footer) {
       if (elements.length > 0) elements.push(hr())
@@ -369,7 +371,7 @@ export class ProgressCard {
 
     const title = sessionCardTitle({
       isFocus: this.meta.isFocus,
-      status: STATUS_TEXT[this.status],
+      status,
       sessionTitle: this.meta.title,
     })
     return buildCard({

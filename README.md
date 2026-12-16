@@ -421,37 +421,80 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 
 ### 卡片与消息
 
-飞书里只会收到下面这些内容。目前共有 **23 张卡片**（按用途与状态划分；同一张卡片在流程中原地更新，不重复发送）。会话卡片标题统一为 `会话范围 · 状态 · 会话标题`：焦点会话用 `🎯 焦点会话`，非焦点会话用 `💬 其他会话`；状态使用 `⏳ 运行中`、`🟢 已完成`、`🔴 出错` 等文案；最后是会话标题。非焦点会话的卡片带有 `切换到会话：<会话标题>` 按钮，点击后把该会话设为焦点，不必先打开会话列表。
+飞书里只会收到下面这些内容。目前共有 **23 张卡片**（按用途与状态划分；同一张卡片在流程中原地更新，不重复发送）。
 
-所有会话卡片都会在底部、用量行（模型等）下面追加一行灰色小字，分别用 `💬 会话：<会话标题>` 与 `📂 工作区：<绝对路径>` 标明卡片归属；路径用行内代码完整展示，切换按钮位于这行归属信息之后。用 12px 小字代替代码块，既能在卡片较多时一眼确认归属，也不会额外撑高卡片。
+会话卡片（过程、结果、权限、提问、错误、取消、计划、AI 回复、用户输入、历史等）标题统一为：
 
-| 序号 | 卡片 | 标题示例 | 颜色 | 发送时机与状态 |
-| :--- | :--- | :--- | :--- | :--- |
-| 1 | 过程卡 | `🎯 焦点会话 · ⏳ 运行中 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 每轮开始时创建，在同一张卡片上静默更新；状态依次为 `⏳ 运行中`、`🟢 已完成`、`🔴 出错`、`⚪ 已取消` |
-| 2 | 结果卡 | `🎯 焦点会话 · 🟢 已完成 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#34c724;color:#1f2329">绿</span> | 本轮有最终回答；超长时拆成多张，标题带 `1/N` 进度 |
-| 3 | 计划卡 | `🎯 焦点会话 · 🟠 计划完成 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | plan agent 完成一轮 |
-| 4 | 错误卡 | `🎯 焦点会话 · 🔴 出错 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#f54a45;color:#1f2329">红</span> | 本轮失败，`notifications.error` |
-| 5 | 取消卡 | `🎯 焦点会话 · ⚪ 已取消 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本轮中断，`notifications.interrupted` |
-| 6 | 权限请求 | `💬 其他会话 · 🟣 权限请求 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#7f3bf5;color:#fff">紫</span> | 需要批准命令、文件或网络操作，卡片会列出具体路径、命令、文件改动或工具输入；资源为通配符 `*` 时展示「权限范围」并还原 AI 实际尝试执行的指令或工具输入（代码块） |
-| 7 | 权限结果 | `💬 其他会话 · ⚪ 已允许一次 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 点击允许或拒绝后，原卡片就地更新；保留动作、路径、命令、文件改动与工具输入，只移除操作按钮；状态包括 `已允许一次`、`已始终允许`、`已拒绝`、`已取消`、`已失效` |
-| 8 | 提问卡 | `💬 其他会话 · ⌨️ 需要回答 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ffc60a;color:#1f2329">黄</span> | 结构化提问，`notifications.question` |
-| 9 | 提问结果 | `💬 其他会话 · ⚪ 已回复 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 回答或取消后原卡片就地更新：保留题目与已选答案，回答类按钮全部置灰不可点；状态包括 `已回复`、`已取消`、`已失效` |
-| 10 | AI 回复 | `🎯 焦点会话 · 💬 AI 回复 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 权限或提问之前的 AI 正文过长时先单独发送；超长时拆成多张，标题带 `1/N` 进度 |
-| 11 | 用户输入 | `💬 其他会话 · 🎤 用户输入 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本地 TUI 的输入被镜像到飞书，`mirror.localUserMessages` |
-| 12 | 新会话 | `💬 其他会话 · 🆕 新会话 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 新建会话，`notifications.sessionCreated`（默认关闭） |
-| 13 | 会话列表 | `📋 会话列表` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/sessions` |
-| 14 | 目录浏览器 | `📂 选择工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/ls` |
-| 15 | 工作区确认 | `📂 确认工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/cd`、`/workspace <路径>`、目录浏览器点「下一步」、工作区列表点「切换到」（原地替换列表卡片） |
-| 16 | 选择结束 | `📂 已取消选择` / `📂 选择已超时` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 取消或超时；成功时不发新卡片，原选择卡片直接冻结 |
-| 17 | 需要重新选择 | `⚠️ 需要重新选择` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | 工作区/会话类操作失败、焦点会话不存在或被归档/删除 |
-| 18 | 工作区 | `📁 工作区` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/workspace`、`/workspace add`；当前项显示置灰不可点击的「✅ 已选择」，切换完成后整卡冻结并补一行结果说明 |
-| 19 | 模型列表 | `🤖 模型列表` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/model`、`/models`；最近使用（🕘）排在最前，当前模型显示置灰的「✅ 已选择」，翻页原地刷新 |
-| 20 | 状态 | `ℹ️ 状态` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/status`；切换会话或工作区后补发同一张状态卡 |
-| 21 | 指令 | `❓ 指令` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/help`、`/commands` |
-| 22 | 历史 | `🎯 焦点会话 · 📜 历史 1/2 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/history`；按轮次列出用户输入与 AI 文本输出，超长时拆成多张，标题与底部都标页码 |
-| 23 | 重试提醒 | `🎯 焦点会话 · 🟠 重试中 · <会话标题>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | 模型请求失败并安排自动重试，`notifications.error`；同一轮只推送首次重试，恢复后原地更新为 `🟢 已恢复`，最终失败或取消也会更新状态 |
+```text
+<范围图标><状态图标> · <会话标题>[ · <分页>]
+```
 
-上表最后几个管理类卡片不对应单个会话，因此不套用会话标题格式，也不需要会话归属信息。过程卡刻意不按状态换色：所有状态都是灰色，只在标题的状态段用 `⏳`/`🟢`/`🔴`/`⚪` 区分进行中与结果，避免聊天列表被大量彩色卡片占据。其余卡片只在需要关注时使用颜色。切换会话或工作区后补发的状态卡与 `/status` 完全相同（含活跃统计）；活跃统计需要翻页读取全部会话，因此回执异步发送，不占用卡片回调的应答时间。
+- 范围图标：焦点会话 `🎯`，其他会话 `💬`。标题不再写“焦点会话/其他会话”全文，一个图标即可区分。
+- 状态图标随卡片和状态变化，见下表。
+- 分页（如 `1/3`）只在拆成多张卡片时追加在标题末尾。
+
+所有会话卡片都会在底部、用量行（模型等）下面追加灰色小字归属信息，固定为三行：第一行是范围与状态（过程卡额外带 `· 执行过程`），随后是会话标题与工作区路径。路径用行内代码完整展示，非焦点会话的切换按钮位于归属信息之后：
+
+```text
+<范围> · <状态图标> <状态文案>[ · 执行过程]
+📋 会话：<会话标题>
+📂 工作区：<绝对路径>
+```
+
+例如：
+
+```text
+焦点过程卡（运行中）：
+🎯⏳ · 修复登录
+…
+🎯 焦点 · ⏳ 工作中 · 执行过程
+📋 会话：修复登录
+📂 工作区：`E:/project`
+
+其他会话过程卡（完成）：
+💬⭕ · 另一个会话
+…
+💬 其他 · ⭕ 完成 · 执行过程
+📋 会话：另一个会话
+📂 工作区：`E:/another`
+
+焦点结果卡：
+🎯🟢 · 修复登录
+…
+🎯 焦点 · 🟢 完成
+📋 会话：修复登录
+📂 工作区：`E:/project`
+```
+
+下表列出每种卡片的标题与底部归属首行；底部后两行固定为 `📋 会话：<会话标题>` 与 `📂 工作区：<绝对路径>`。非焦点会话的卡片带有 `切换到会话：<会话标题>` 按钮，点击后把该会话设为焦点，不必先打开会话列表。
+
+| 序号 | 卡片 | 标题（焦点 / 其他会话） | 底部归属首行（焦点 / 其他会话） | 颜色 | 发送时机与状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | 过程卡 | 运行中：`🎯⏳ · <会话标题>` / `💬⏳ · <会话标题>`<br>完成：`🎯⭕ · <会话标题>` / `💬⭕ · <会话标题>`<br>出错：`🎯🔴 · <会话标题>` / `💬🔴 · <会话标题>`<br>已取消：`🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>` | 运行中：`🎯 焦点 · ⏳ 工作中 · 执行过程` / `💬 其他 · ⏳ 工作中 · 执行过程`<br>完成：`🎯 焦点 · ⭕ 完成 · 执行过程` / `💬 其他 · ⭕ 完成 · 执行过程`<br>出错：`🎯 焦点 · 🔴 出错 · 执行过程` / `💬 其他 · 🔴 出错 · 执行过程`<br>已取消：`🎯 焦点 · ⚪ 已取消 · 执行过程` / `💬 其他 · ⚪ 已取消 · 执行过程` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 每轮开始时创建，在同一张卡片上静默更新；状态依次为运行中、完成、出错、已取消 |
+| 2 | 结果卡 | `🎯🟢 · <会话标题>` / `💬🟢 · <会话标题>`<br>超长分片追加 ` · 1/N` | `🎯 焦点 · 🟢 完成` / `💬 其他 · 🟢 完成` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#34c724;color:#1f2329">绿</span> | 本轮有最终回答；超长时拆成多张，每张标题追加 `1/N` 进度 |
+| 3 | 计划卡 | `🎯🟠 · <会话标题>` / `💬🟠 · <会话标题>` | `🎯 焦点 · 🟠 计划完成` / `💬 其他 · 🟠 计划完成` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | plan agent 完成一轮 |
+| 4 | 错误卡 | `🎯🔴 · <会话标题>` / `💬🔴 · <会话标题>` | `🎯 焦点 · 🔴 出错` / `💬 其他 · 🔴 出错` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#f54a45;color:#1f2329">红</span> | 本轮失败，`notifications.error` |
+| 5 | 取消卡 | `🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>` | `🎯 焦点 · ⚪ 已取消` / `💬 其他 · ⚪ 已取消` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本轮中断，`notifications.interrupted` |
+| 6 | 权限请求 | `🎯🟣 · <会话标题>` / `💬🟣 · <会话标题>` | `🎯 焦点 · 🟣 权限请求` / `💬 其他 · 🟣 权限请求` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#7f3bf5;color:#fff">紫</span> | 需要批准命令、文件或网络操作，卡片会列出具体路径、命令、文件改动或工具输入；资源为通配符 `*` 时展示「权限范围」并还原 AI 实际尝试执行的指令或工具输入（代码块） |
+| 7 | 权限结果 | `🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>` | 如：`🎯 焦点 · ⚪ 已允许一次` / `💬 其他 · ⚪ 已允许一次` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 点击允许或拒绝后，原卡片就地更新；保留动作、路径、命令、文件改动与工具输入，只移除操作按钮；状态包括 `已允许一次`、`已始终允许`、`已拒绝`、`已取消`、`已失效`，标题与底部同步换成对应文案 |
+| 8 | 提问卡 | `🎯⌨️ · <会话标题>` / `💬⌨️ · <会话标题>` | `🎯 焦点 · ⌨️ 需要回答` / `💬 其他 · ⌨️ 需要回答` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ffc60a;color:#1f2329">黄</span> | 结构化提问，`notifications.question` |
+| 9 | 提问结果 | `🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>` | 如：`🎯 焦点 · ⚪ 已回复` / `💬 其他 · ⚪ 已回复` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 回答或取消后原卡片就地更新：保留题目与已选答案，回答类按钮全部置灰不可点；状态包括 `已回复`、`已取消`、`已失效`，标题与底部同步换成对应文案 |
+| 10 | AI 回复 | `🎯💬 · <会话标题>`（分片追加 ` · 1/N`） / `💬💬 · <会话标题>`（分片追加 ` · 1/N`） | `🎯 焦点 · 💬 AI 回复` / `💬 其他 · 💬 AI 回复` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 权限或提问之前的 AI 正文过长时先单独发送；超长时拆成多张，每张标题带 `1/N` 进度 |
+| 11 | 用户输入 | `🎯🎤 · <会话标题>` / `💬🎤 · <会话标题>` | `🎯 焦点 · 🎤 用户输入` / `💬 其他 · 🎤 用户输入` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 本地 TUI 的输入被镜像到飞书，`mirror.localUserMessages` |
+| 12 | 新会话 | `🎯🆕 · <会话标题>` / `💬🆕 · <会话标题>` | `🎯 焦点 · 🆕 新会话` / `💬 其他 · 🆕 新会话` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 新建会话，`notifications.sessionCreated`（默认关闭） |
+| 13 | 会话列表 | `📋 会话列表` | —（管理类卡片，无会话归属） | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/sessions` |
+| 14 | 目录浏览器 | `📂 选择工作区` | —（管理类卡片，无会话归属） | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/ls` |
+| 15 | 工作区确认 | `📂 确认工作区` | —（管理类卡片，无会话归属） | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/cd`、`/workspace <路径>`、目录浏览器点「下一步」、工作区列表点「切换到」（原地替换列表卡片） |
+| 16 | 选择结束 | `📂 已取消选择` / `📂 选择已超时` | 仅目录时附 `📂 工作区：<绝对路径>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 取消或超时；成功时不发新卡片，原选择卡片直接冻结 |
+| 17 | 需要重新选择 | `⚠️ 需要重新选择` | 仅目录时附 `📂 工作区：<绝对路径>` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | 工作区/会话类操作失败、焦点会话不存在或被归档/删除 |
+| 18 | 工作区 | `📁 工作区` | —（管理类卡片，无会话归属） | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/workspace`、`/workspace add`；当前项显示置灰不可点击的「✅ 已选择」，切换完成后整卡冻结并补一行结果说明 |
+| 19 | 模型列表 | `🤖 模型列表` | —（管理类卡片，无会话归属） | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/model`、`/models`；最近使用（🕘）排在最前，当前模型显示置灰的「✅ 已选择」，翻页原地刷新 |
+| 20 | 状态 | `ℹ️ 状态` | —（管理类卡片，无会话归属） | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/status`；切换会话或工作区后补发同一张状态卡 |
+| 21 | 指令 | `❓ 指令` | —（管理类卡片，无会话归属） | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/help`、`/commands` |
+| 22 | 历史 | `🎯📜 · <会话标题> · 1/2` / `💬📜 · <会话标题> · 1/2`（单页也标 `1/1`） | `🎯 焦点 · 📜 历史` / `💬 其他 · 📜 历史` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | `/history`；按轮次列出用户输入与 AI 文本输出，超长时拆成多张，标题标页码，正文底部也标页数 |
+| 23 | 重试提醒 | 重试中：`🎯🟠 · <会话标题>` / `💬🟠 · <会话标题>`<br>已恢复：`🎯🟢 · <会话标题>` / `💬🟢 · <会话标题>`<br>未恢复：`🎯🔴 · <会话标题>` / `💬🔴 · <会话标题>`<br>已取消：`🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>` | 重试中：`🎯 焦点 · 🟠 重试中` / `💬 其他 · 🟠 重试中`<br>已恢复：`🎯 焦点 · 🟢 已恢复` / `💬 其他 · 🟢 已恢复`<br>未恢复：`🎯 焦点 · 🔴 未恢复` / `💬 其他 · 🔴 未恢复`<br>已取消：`🎯 焦点 · ⚪ 已取消` / `💬 其他 · ⚪ 已取消` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | 模型请求失败并安排自动重试，`notifications.error`；同一轮只推送首次重试，恢复后原地更新为已恢复，最终失败或取消也会更新状态 |
+
+上表最后几个管理类卡片不对应单个会话，因此不套用会话标题格式，也不需要会话归属信息（个别卡片只按需显示工作区路径）。过程卡刻意不按状态换色：所有状态都是灰色，只在标题图标与底部归属行用 `⏳`/`⭕`/`🔴`/`⚪` 区分进行中与结果，避免聊天列表被大量彩色卡片占据。其余卡片只在需要关注时使用颜色。切换会话或工作区后补发的状态卡与 `/status` 完全相同（含活跃统计）；活跃统计需要翻页读取全部会话，因此回执异步发送，不占用卡片回调的应答时间。
 
 除卡片之外，还会收到这些普通聊天消息：
 

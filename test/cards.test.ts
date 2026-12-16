@@ -75,11 +75,12 @@ describe("交互卡片", () => {
       resources: [],
       directory: "E:/repo",
     })
-    expect((card.header as any).title.content).toBe("💬 其他会话 · 🟣 权限请求 · 另一个会话")
+    expect((card.header as any).title.content).toBe("💬🟣 · 另一个会话")
     const items = bodyElements(card)
     const footer = items.find((item) => JSON.stringify(item).includes("📂 工作区："))
     const text = JSON.stringify(footer)
-    expect(text).toContain("💬 会话：另一个会话")
+    expect(text).toContain("💬 其他 · 🟣 权限请求")
+    expect(text).toContain("📋 会话：另一个会话")
     expect(text).toContain("E:/repo")
     expect(text).toContain('"text_size":"notation"')
     const focusIndex = items.findIndex((item) => item.tag === "button" && JSON.stringify(item).includes("focus"))
@@ -226,7 +227,8 @@ describe("交互卡片", () => {
     }
     const card = permissionCard(view, "已允许一次")
     expect((card.header as any).template).toBe("grey")
-    expect((card.header as any).title.content).toContain("⚪ 已允许一次")
+    expect((card.header as any).title.content).toBe("🎯⚪ · 修改登录")
+    expect(JSON.stringify(bodyElements(card))).toContain("🎯 焦点 · ⚪ 已允许一次")
     const text = JSON.stringify(bodyElements(card))
     expect(text).toContain("src/auth.ts")
     expect(text).toContain("改动内容")
@@ -312,12 +314,12 @@ describe("交互卡片", () => {
     })
 
     expect(cards).toHaveLength(3)
-    expect((cards[0]?.header as any).title.content).toContain("💬 AI 回复 · 1/3")
-    expect((cards[2]?.header as any).title.content).toContain("💬 AI 回复 · 3/3")
-    expect((cards[2]?.header as any).title.content).toContain("修复登录")
+    expect((cards[0]?.header as any).title.content).toBe("🎯💬 · 修复登录 · 1/3")
+    expect((cards[2]?.header as any).title.content).toBe("🎯💬 · 修复登录 · 3/3")
     for (const card of cards) {
       const footer = bodyElements(card).find((element) => JSON.stringify(element).includes("📂 工作区："))
-      expect(JSON.stringify(footer)).toContain("🎯 会话：修复登录")
+      expect(JSON.stringify(footer)).toContain("🎯 焦点 · 💬 AI 回复")
+      expect(JSON.stringify(footer)).toContain("📋 会话：修复登录")
       expect(JSON.stringify(footer)).toContain("E:/repo")
     }
   })
@@ -325,15 +327,32 @@ describe("交互卡片", () => {
   test("非焦点的结果类卡片使用对话气泡前缀", () => {
     const usage = { durationMs: 1000 }
     const config = DEFAULT_CONFIG
-    const cards = [
-      resultCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, text: "结果", config, usage }),
-      planCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, text: "计划", config, usage }),
-      errorCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, message: "错误" }),
-      cancelledCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, reason: "user" }),
+    const cards: { title: string; footer: string; card: Record<string, unknown> }[] = [
+      {
+        title: "💬🟢 · 另一个会话",
+        footer: "💬 其他 · 🟢 完成",
+        card: resultCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, text: "结果", config, usage }),
+      },
+      {
+        title: "💬🟠 · 另一个会话",
+        footer: "💬 其他 · 🟠 计划完成",
+        card: planCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, text: "计划", config, usage }),
+      },
+      {
+        title: "💬🔴 · 另一个会话",
+        footer: "💬 其他 · 🔴 出错",
+        card: errorCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, message: "错误" }),
+      },
+      {
+        title: "💬⚪ · 另一个会话",
+        footer: "💬 其他 · ⚪ 已取消",
+        card: cancelledCard({ sessionID: "ses_2", sessionTitle: "另一个会话", isFocus: false, reason: "user" }),
+      },
     ]
-    for (const card of cards) {
-      expect((card.header as any).title.content).toStartWith("💬 其他会话 · ")
-      const text = JSON.stringify(buttons(card))
+    for (const item of cards) {
+      expect((item.card.header as any).title.content).toBe(item.title)
+      expect(JSON.stringify(bodyElements(item.card))).toContain(item.footer)
+      const text = JSON.stringify(buttons(item.card))
       expect(text).toContain("切换到会话：另一个会话")
       expect(text).toContain("ses_2")
     }
@@ -367,21 +386,28 @@ describe("交互卡片", () => {
       selections: {},
       isFocus: true,
     }
-    const cases: { title: string; card: Record<string, unknown> }[] = [
+    const cases: { title: string; footer: string; card: Record<string, unknown> }[] = [
       {
-        title: "🎯 焦点会话 · 🟣 权限请求 · 当前会话",
+        title: "🎯🟣 · 当前会话",
+        footer: "🎯 焦点 · 🟣 权限请求",
         card: permissionCard({ ...focus, requestID: "req_9", action: "bash", resources: [] }),
       },
-      { title: "🎯 焦点会话 · ⌨️ 需要回答 · 当前会话", card: questionCard(view) },
+      { title: "🎯⌨️ · 当前会话", footer: "🎯 焦点 · ⌨️ 需要回答", card: questionCard(view) },
       {
-        title: "🎯 焦点会话 · 🟢 已完成 · 当前会话",
+        title: "🎯🟢 · 当前会话",
+        footer: "🎯 焦点 · 🟢 完成",
         card: resultCard({ ...focus, text: "结果", config, usage }),
       },
-      { title: "🎯 焦点会话 · 🟠 计划完成 · 当前会话", card: planCard({ ...focus, text: "计划", config, usage }) },
-      { title: "🎯 焦点会话 · 🔴 出错 · 当前会话", card: errorCard({ ...focus, message: "错误" }) },
-      { title: "🎯 焦点会话 · ⚪ 已取消 · 当前会话", card: cancelledCard({ ...focus, reason: "user" }) },
       {
-        title: "🎯 焦点会话 · 🎤 用户输入 · 当前会话",
+        title: "🎯🟠 · 当前会话",
+        footer: "🎯 焦点 · 🟠 计划完成",
+        card: planCard({ ...focus, text: "计划", config, usage }),
+      },
+      { title: "🎯🔴 · 当前会话", footer: "🎯 焦点 · 🔴 出错", card: errorCard({ ...focus, message: "错误" }) },
+      { title: "🎯⚪ · 当前会话", footer: "🎯 焦点 · ⚪ 已取消", card: cancelledCard({ ...focus, reason: "user" }) },
+      {
+        title: "🎯🎤 · 当前会话",
+        footer: "🎯 焦点 · 🎤 用户输入",
         card: userMessageCard({ ...focus, text: "输入", files: [] }),
       },
     ]
@@ -389,7 +415,8 @@ describe("交互卡片", () => {
       expect((item.card.header as any).title.content).toBe(item.title)
       const footer = bodyElements(item.card).find((element) => JSON.stringify(element).includes("📂 工作区："))
       const text = JSON.stringify(footer)
-      expect(text).toContain("🎯 会话：当前会话")
+      expect(text).toContain(item.footer)
+      expect(text).toContain("📋 会话：当前会话")
       expect(text).toContain(directory)
       expect(text).toContain('"text_size":"notation"')
     }
@@ -411,7 +438,8 @@ describe("交互卡片", () => {
     }
     const card = questionCard(view)
     expect((card.header as any).template).toBe("yellow")
-    expect((card.header as any).title.content).toContain("⌨️ 需要回答")
+    expect((card.header as any).title.content).toBe("🎯⌨️ · 部署")
+    expect(JSON.stringify(bodyElements(card))).toContain("🎯 焦点 · ⌨️ 需要回答")
     const items = buttons(card)
     expect(JSON.stringify(items)).toContain("fi")
     expect(items.some((item) => JSON.stringify(item.text).includes("是"))).toBe(true)
@@ -536,7 +564,8 @@ describe("交互卡片", () => {
     }
     const card = questionCard(view, "已回复")
     expect((card.header as any).template).toBe("grey")
-    expect((card.header as any).title.content).toContain("⚪ 已回复")
+    expect((card.header as any).title.content).toBe("💬⚪ · 测试提问")
+    expect(JSON.stringify(bodyElements(card))).toContain("💬 其他 · ⚪ 已回复")
 
     const items = buttons(card)
     expect(JSON.stringify(items)).toContain('"disabled":true')
@@ -957,7 +986,8 @@ describe("结果与用户消息卡片", () => {
     // 每一张分片都要能认出所属会话与工作区，而不只是最后一张。
     for (const card of cards) {
       const footer = bodyElements(card).find((element) => JSON.stringify(element).includes("📂 工作区："))
-      expect(JSON.stringify(footer)).toContain("🎯 会话：修复登录")
+      expect(JSON.stringify(footer)).toContain("🎯 焦点 · 🟢 完成")
+      expect(JSON.stringify(footer)).toContain("📋 会话：修复登录")
       expect(JSON.stringify(footer)).toContain("E:/repo")
     }
   })
@@ -983,7 +1013,8 @@ describe("结果与用户消息卡片", () => {
       files: ["E:/repo/a.png"],
     })
     const text = JSON.stringify(card)
-    expect(text).toContain("💬 其他会话 · 🎤 用户输入")
+    expect(text).toContain("💬🎤 · 另一个会话")
+    expect(text).toContain("💬 其他 · 🎤 用户输入")
     expect(text).toContain("E:/repo/a.png")
     expect(text).toContain("切换到会话：另一个会话")
   })

@@ -162,15 +162,53 @@ export function md(content: string): CardElement {
   return { tag: "markdown", content }
 }
 
+export interface SessionCardStatus {
+  /** 状态图标；标题与底部归属行共用。 */
+  icon: string
+  /** 底部归属行的简短状态文案。 */
+  label: string
+  /** 底部归属行附加的类别，例如过程卡的“执行过程”。 */
+  kind?: string
+  /** 标题末尾的分页进度，例如 1/3。 */
+  page?: string
+}
+
+/** 会话卡片状态的单一真相源：标题只取图标，底部归属行取图标与简短文案。 */
+export const SESSION_STATUS = {
+  progressRunning: { icon: "⏳", label: "工作中", kind: "执行过程" },
+  progressDone: { icon: "⭕", label: "完成", kind: "执行过程" },
+  progressError: { icon: "🔴", label: "出错", kind: "执行过程" },
+  progressCancelled: { icon: "⚪", label: "已取消", kind: "执行过程" },
+  resultDone: { icon: "🟢", label: "完成" },
+  planDone: { icon: "🟠", label: "计划完成" },
+  error: { icon: "🔴", label: "出错" },
+  cancelled: { icon: "⚪", label: "已取消" },
+  permission: { icon: "🟣", label: "权限请求" },
+  question: { icon: "⌨️", label: "需要回答" },
+  assistantReply: { icon: "💬", label: "AI 回复" },
+  userInput: { icon: "🎤", label: "用户输入" },
+  newSession: { icon: "🆕", label: "新会话" },
+  history: { icon: "📜", label: "历史" },
+  retryRetrying: { icon: "🟠", label: "重试中" },
+  retryRecovered: { icon: "🟢", label: "已恢复" },
+  retryFailed: { icon: "🔴", label: "未恢复" },
+  retryCancelled: { icon: "⚪", label: "已取消" },
+} as const satisfies Record<string, SessionCardStatus>
+
 /** 焦点会话统一用靶子图标，其余会话用对话气泡；标题与底部归属行必须一致。 */
 export function sessionScopeIcon(isFocus: boolean): string {
   return isFocus ? "🎯" : "💬"
 }
 
-/** 会话卡片标题固定为“会话范围 · 状态 · 会话标题”，方便在聊天列表里快速定位。 */
-export function sessionCardTitle(input: { isFocus: boolean; status: string; sessionTitle: string }): string {
-  const scope = `${sessionScopeIcon(input.isFocus)} ${input.isFocus ? "焦点会话" : "其他会话"}`
-  return `${scope} · ${input.status} · ${input.sessionTitle}`
+/** 底部归属行的会话范围文案，与标题里的范围图标同源。 */
+function sessionScopeLabel(isFocus: boolean): string {
+  return `${sessionScopeIcon(isFocus)} ${isFocus ? "焦点" : "其他"}`
+}
+
+/** 会话卡片标题固定为“范围图标+状态图标 · 会话标题”，简洁且在聊天列表里容易定位。 */
+export function sessionCardTitle(input: { isFocus: boolean; status: SessionCardStatus; sessionTitle: string }): string {
+  const page = input.status.page ? ` · ${input.status.page}` : ""
+  return `${sessionScopeIcon(input.isFocus)}${input.status.icon} · ${input.sessionTitle}${page}`
 }
 
 /** lark_md 的行内代码：内容里出现反引号时加长围栏并留空格，避免提前闭合。 */
@@ -182,17 +220,25 @@ function inlineCode(text: string): string {
 }
 
 /**
- * 会话卡片底部的归属信息：会话标题 + 工作区路径。
+ * 会话卡片底部的归属信息：范围与状态、会话标题、工作区路径。
  * 用 12px 灰色小字和行内代码，比代码块省纵向空间；长路径仍完整展示，也不影响复制。
- * 会话前缀图标跟随焦点状态，与标题里的会话范围保持一致。
  */
-export function sessionFooter(input: { sessionTitle?: string; directory?: string; isFocus?: boolean }): CardElement | undefined {
+export function sessionFooter(input: {
+  sessionTitle?: string
+  directory?: string
+  isFocus?: boolean
+  status?: SessionCardStatus
+}): CardElement | undefined {
   const title = input.sessionTitle ? oneLine(input.sessionTitle, 120) : ""
   const directory = input.directory?.trim()
-  if (!title && !directory) return undefined
   const lines: string[] = []
-  if (title) lines.push(`${sessionScopeIcon(input.isFocus === true)} 会话：${title}`)
+  if (input.status && input.isFocus !== undefined) {
+    const kind = input.status.kind ? ` · ${input.status.kind}` : ""
+    lines.push(`${sessionScopeLabel(input.isFocus)} · ${input.status.icon} ${input.status.label}${kind}`)
+  }
+  if (title) lines.push(`📋 会话：${title}`)
   if (directory) lines.push(`📂 工作区：${inlineCode(directory)}`)
+  if (lines.length === 0) return undefined
   return {
     tag: "div",
     text: { tag: "lark_md", content: lines.join("\n"), text_size: "notation", text_color: "grey" },

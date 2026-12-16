@@ -12,7 +12,7 @@ import { ACTION, focusButton } from "./actions"
 import { normalizeCardMarkdown, splitCardMarkdown } from "./card-markdown"
 import { markdownInlineCode } from "./markdown-images"
 import type { OmittedImage } from "../card-images"
-import { buildCard, button, COLORS, hr, listRow, md, panel, sessionCardTitle, sessionFooter, type ButtonType, type CardElement, type HeaderColor } from "./schema"
+import { buildCard, button, COLORS, hr, listRow, md, panel, sessionCardTitle, sessionFooter, SESSION_STATUS, type ButtonType, type CardElement, type HeaderColor, type SessionCardStatus } from "./schema"
 
 export interface SessionSummary {
   id: string
@@ -334,13 +334,14 @@ export function permissionCard(input: PermissionView, settled?: string): Record<
       button("🚫 取消待处理", { a: ACTION.cancel }),
     )
   }
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  const status: SessionCardStatus = settled ? { icon: "⚪", label: settled } : SESSION_STATUS.permission
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
     title: sessionCardTitle({
       isFocus: input.isFocus,
-      status: settled ? `⚪ ${settled}` : "🟣 权限请求",
+      status,
       sessionTitle: input.sessionTitle,
     }),
     template: settled ? "grey" : COLORS.permission,
@@ -417,13 +418,14 @@ export function questionCard(view: FormView, settled?: string): Record<string, u
     answerButton("提交回答", { a: ACTION.formSubmit, f: view.formID }, "primary"),
     answerButton("🚫 取消提问", { a: ACTION.cancel }),
   )
-  const footer = sessionFooter({ sessionTitle: view.sessionTitle, directory: view.directory, isFocus: view.isFocus })
+  const status: SessionCardStatus = settled ? { icon: "⚪", label: settled } : SESSION_STATUS.question
+  const footer = sessionFooter({ sessionTitle: view.sessionTitle, directory: view.directory, isFocus: view.isFocus, status })
   if (footer) elements.push(footer)
   if (!view.isFocus) elements.push(focusButton(view.sessionID, view.sessionTitle))
   return buildCard({
     title: sessionCardTitle({
       isFocus: view.isFocus,
-      status: settled ? `⚪ ${settled}` : "⌨️ 需要回答",
+      status,
       sessionTitle: view.sessionTitle,
     }),
     template: settled ? COLORS.info : COLORS.question,
@@ -449,12 +451,13 @@ export function resultCard(input: {
 
   elements.push(md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`))
   elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  const status = SESSION_STATUS.resultDone
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
 
   return buildCard({
-    title: sessionCardTitle({ isFocus: input.isFocus, status: "🟢 已完成", sessionTitle: input.sessionTitle }),
+    title: sessionCardTitle({ isFocus: input.isFocus, status, sessionTitle: input.sessionTitle }),
     template: COLORS.done,
     elements,
   })
@@ -484,13 +487,14 @@ export function resultCards(input: {
       elements.push(md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`))
       elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
     }
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+    const status: SessionCardStatus = { ...SESSION_STATUS.resultDone, page: `${index + 1}/${chunks.length}` }
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return buildCard({
       title: sessionCardTitle({
         isFocus: input.isFocus,
-        status: last ? "🟢 已完成" : `🟢 已完成 · ${index + 1}/${chunks.length}`,
+        status,
         sessionTitle: input.sessionTitle,
       }),
       template: COLORS.done,
@@ -521,13 +525,17 @@ export function assistantContextCards(input: {
     const elements: CardElement[] = [md(chunk)]
     if (chunks.length > 1) elements.push(md(`*第 ${index + 1} / ${chunks.length} 部分*`))
     if (last) elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+    const status: SessionCardStatus = {
+      ...SESSION_STATUS.assistantReply,
+      ...(chunks.length > 1 ? { page: `${index + 1}/${chunks.length}` } : {}),
+    }
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return buildCard({
       title: sessionCardTitle({
         isFocus: input.isFocus,
-        status: chunks.length > 1 ? `💬 AI 回复 · ${index + 1}/${chunks.length}` : "💬 AI 回复",
+        status,
         sessionTitle: input.sessionTitle,
       }),
       template: COLORS.info,
@@ -538,24 +546,24 @@ export function assistantContextCards(input: {
 
 export type RetryCardState = "retrying" | "recovered" | "failed" | "cancelled"
 
-const RETRY_CARD_META: Record<RetryCardState, { status: string; template: HeaderColor; lead: string }> = {
+const RETRY_CARD_META: Record<RetryCardState, { status: SessionCardStatus; template: HeaderColor; lead: string }> = {
   retrying: {
-    status: "🟠 重试中",
+    status: SESSION_STATUS.retryRetrying,
     template: COLORS.warning,
     lead: "模型请求失败，OpenCode 将自动重试；同一轮后续重试只更新过程卡，不再重复推送。",
   },
   recovered: {
-    status: "🟢 已恢复",
+    status: SESSION_STATUS.retryRecovered,
     template: COLORS.done,
     lead: "之前的模型请求失败已重试成功，本轮继续执行。",
   },
   failed: {
-    status: "🔴 未恢复",
+    status: SESSION_STATUS.retryFailed,
     template: COLORS.error,
     lead: "自动重试后本轮仍然失败，最终错误见错误卡。",
   },
   cancelled: {
-    status: "⚪ 已取消",
+    status: SESSION_STATUS.retryCancelled,
     template: COLORS.cancelled,
     lead: "本轮在等待重试期间已取消。",
   },
@@ -581,7 +589,7 @@ export function retryCard(input: {
   if (schedule.length > 0) lines.push(`${input.state === "retrying" ? "重试安排" : "重试"}：${schedule.join("，")}`)
   if (input.model) lines.push(`模型：\`${input.model}\``)
   const elements: CardElement[] = [md(lines.join("\n"))]
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status: meta.status })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
@@ -599,11 +607,12 @@ export function errorCard(input: {
   directory?: string
 }): Record<string, unknown> {
   const elements: CardElement[] = [md(input.message)]
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  const status = SESSION_STATUS.error
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
-    title: sessionCardTitle({ isFocus: input.isFocus, status: "🔴 出错", sessionTitle: input.sessionTitle }),
+    title: sessionCardTitle({ isFocus: input.isFocus, status, sessionTitle: input.sessionTitle }),
     template: COLORS.error,
     elements,
   })
@@ -619,11 +628,12 @@ export function cancelledCard(input: {
   const elements: CardElement[] = [
     md(input.reason === "user" ? "本轮执行已经被手动中断。" : `执行被中断：${input.reason}`),
   ]
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  const status = SESSION_STATUS.cancelled
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
-    title: sessionCardTitle({ isFocus: input.isFocus, status: "⚪ 已取消", sessionTitle: input.sessionTitle }),
+    title: sessionCardTitle({ isFocus: input.isFocus, status, sessionTitle: input.sessionTitle }),
     template: COLORS.cancelled,
     elements,
   })
@@ -647,11 +657,12 @@ export function planCard(input: {
     md(`*${formatUsageLine(input.usage, input.config.result.includeUsage)}*`),
     ...omittedImageElements(input.sessionID, input.omittedImages),
   ]
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  const status = SESSION_STATUS.planDone
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
-    title: sessionCardTitle({ isFocus: input.isFocus, status: "🟠 计划完成", sessionTitle: input.sessionTitle }),
+    title: sessionCardTitle({ isFocus: input.isFocus, status, sessionTitle: input.sessionTitle }),
     template: COLORS.plan,
     elements,
   })
@@ -663,21 +674,22 @@ export function userMessageCard(input: {
   isFocus: boolean
   text: string
   files: string[]
-  /** 状态文案，默认“🎤 用户输入”；新会话通知复用本卡片。 */
-  heading?: string
+  /** 状态，默认用户输入；新会话通知复用本卡片。 */
+  status?: SessionCardStatus
   directory?: string
 }): Record<string, unknown> {
   const elements: CardElement[] = [md(input.text.trim().length > 0 ? input.text : "（无文本）")]
   if (input.files.length > 0) {
     elements.push(md(input.files.map((file) => `- \`${file}\``).join("\n")))
   }
-  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+  const status = input.status ?? SESSION_STATUS.userInput
+  const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
   if (footer) elements.push(footer)
   if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
   return buildCard({
     title: sessionCardTitle({
       isFocus: input.isFocus,
-      status: input.heading ?? "🎤 用户输入",
+      status,
       sessionTitle: input.sessionTitle,
     }),
     template: COLORS.info,
@@ -701,13 +713,14 @@ export function historyCards(input: {
 }): Record<string, unknown>[] {
   const total = input.turns.length
   if (total === 0) {
+    const status = SESSION_STATUS.history
     const elements: CardElement[] = [...commandEchoElements(input.command), md("当前会话还没有历史记录。")]
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return [
       buildCard({
-        title: sessionCardTitle({ isFocus: input.isFocus, status: "📜 历史", sessionTitle: input.sessionTitle }),
+        title: sessionCardTitle({ isFocus: input.isFocus, status, sessionTitle: input.sessionTitle }),
         template: COLORS.info,
         elements,
       }),
@@ -722,13 +735,14 @@ export function historyCards(input: {
       md(`*第 ${index + 1} / ${pages.length} 页 · 共 ${total} 轮*`),
     ]
     if (index === pages.length - 1) elements.push(...omittedImageElements(input.sessionID, input.omittedImages))
-    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus })
+    const status: SessionCardStatus = { ...SESSION_STATUS.history, page: `${index + 1}/${pages.length}` }
+    const footer = sessionFooter({ sessionTitle: input.sessionTitle, directory: input.directory, isFocus: input.isFocus, status })
     if (footer) elements.push(footer)
     if (!input.isFocus) elements.push(focusButton(input.sessionID, input.sessionTitle))
     return buildCard({
       title: sessionCardTitle({
         isFocus: input.isFocus,
-        status: `📜 历史 ${index + 1}/${pages.length}`,
+        status,
         sessionTitle: input.sessionTitle,
       }),
       template: COLORS.info,
