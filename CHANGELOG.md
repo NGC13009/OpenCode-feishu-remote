@@ -2,6 +2,17 @@
 
 本文件记录 opencode-feishu-remote 各版本的变更内容，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.3.3] - 2026-12-16
+
+### 变更
+
+- 过程卡片底部归属第一行统一显示「范围 · 状态 · 执行过程」。
+- README 补充架构、场景与时序 Mermaid 图，以及 OpenCode 服务器保活提示。
+
+### 修复
+
+- 权限资源为通配符 `*` 时标注权限范围，并从工具调用来源还原 AI 实际执行内容：指令类工具用 shell 代码块展示，其余工具输入用 JSON 代码块展示，结算后保留详情。
+
 ## [1.3.2] - 2026-12-16
 
 ### 修复
