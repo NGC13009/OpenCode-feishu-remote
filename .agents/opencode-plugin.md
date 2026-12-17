@@ -135,6 +135,14 @@
 
 - 模型 API 的 429 等可重试错误通常只会触发 `session.retry.scheduled`（`error.status/message/response.body`、`attempt`、`at`、`retryAfterMs`），不会进 `session.execution.failed`；必须在收到该事件时同步登记重试状态与过程卡提示，再异步查会话信息发提醒，恢复事件先到时按 `outcome` 直接发「已恢复」，避免竞态把提醒卡卡在「重试中」。`session.step.failed` 也要把 `error` 写进过程卡。每轮执行只推送首次重试（受 `notifications.error` 控制），后续重试只更新过程卡；恢复/失败/取消都原地 patch 提醒卡，子会话继续按 `mirror.sessions` 过滤。
 
+## 入站补推、时间门限与幂等
+
+- 飞书长连接事件为至少一次投递，失败重推间隔 15 秒 / 5 分钟 / 1 小时 / 6 小时（总窗口约 7.1 小时），部分事件有序；插件关闭、服务停机或断连期间的消息会在恢复后补推，甚至延迟数小时。
+- 每次真正开始新的监听会话时同步一次飞书服务器时间（`src/feishu/time.ts` 读 HTTP `Date` 头，秒级精度，保守取下界）作为内存门限 `Hub.inboundSince`；不写磁盘，重启/重载/重新开启自动刷新，`onReconnected` 不刷新（短暂重连期间的消息仍按新事件处理）。`FeishuClient.start(prepare)` 在建立 WS 前执行准备，并发 `start` 共享同一 promise，`stop` 递增 generation 取消未完成启动。
+- 入站门禁：`Hub.handleIncoming` 检查 `message.create_time`（毫秒，归一走 `toEpochMs`），`Hub.handleCardAction` 检查 SDK 合并到回调数据顶层的 `create_time`（单位经 `toEpochMs` 归一，需真实回调验证字段存在）；早于门限或缺失有效时间的事件静默丢弃且不产生任何副作用（不加表情、不回话、不改状态），旧消息仍正常 ACK 避免重推放大。
+- 同一次监听会话内按 `message_id` 做内存去重（`MessageDedupe`，TTL 8 小时覆盖重试窗口、上限 10k，`prepareListening` 时清空）；不要在入口前记录，必须在门限与身份校验通过后、产生副作用前标记。不要按卡片回调的 `open_message_id` 去重（同一张卡的每次点击共享它）。
+- 门限依赖 `baseUrl` 访问飞书 API；同步失败时回退本机开启时间并打告警日志。
+
 ## 推送范围与历史
 
 - 推送范围覆盖放 `state.mirrorSessions`，由 `Hub.getConfig()` 合并进 `mirror.sessions`；`/push` 只改状态文件，不改用户行为配置，`auto` 清覆盖。`focus` 范围要在 `withProgress()` / `ensureProgress()` 入口同步门禁，不能只靠 `resolveProgress()` 事后抑制，否则非焦点会话仍会建立过程卡状态。

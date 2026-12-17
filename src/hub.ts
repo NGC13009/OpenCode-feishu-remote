@@ -12,6 +12,7 @@ import { LocationRouter } from "./locations"
 import { InteractionStore, isSessionCommand, type Interaction } from "./interactions"
 import { PickerStore } from "./picker"
 import { FeishuClient, fileSize, isImagePath, type IncomingCardAction, type IncomingMessage } from "./feishu/client"
+import { resolveListeningGate, type ListeningGateSync } from "./feishu/time"
 import { Sender } from "./feishu/sender"
 import { Reactions } from "./feishu/reactions"
 import { ACTION, focusButton, isPickerAction, isRecoveryAction, isTargetChangeAction } from "./cards/actions"
@@ -89,6 +90,9 @@ const IMAGE_MAX_BYTES = 10 * 1024 * 1024
 const FILE_MAX_BYTES = 20 * 1024 * 1024
 /** 单次工具调用的附件数量上限；超限时明确报错，不静默截断。 */
 const MAX_TOOL_FILES = 10
+/** 消息幂等窗口覆盖飞书事件重试上限（约 7.1 小时），避免重投导致重复执行。 */
+const MESSAGE_DEDUPE_TTL_MS = 8 * 60 * 60 * 1000
+const MESSAGE_DEDUPE_LIMIT = 10_000
 
 class Lru {
   private readonly limit: number
@@ -108,6 +112,34 @@ class Lru {
       if (oldest !== undefined) this.items.delete(oldest)
     }
     return false
+  }
+}
+
+/** 入站消息按 message_id 去重；只在内存中保留一个覆盖重试窗口的有界集合。 */
+class MessageDedupe {
+  private readonly seen = new Map<string, number>()
+
+  duplicate(id: string, now = Date.now()): boolean {
+    const previous = this.seen.get(id)
+    if (previous !== undefined && now - previous < MESSAGE_DEDUPE_TTL_MS) return true
+    this.seen.delete(id)
+    this.seen.set(id, now)
+    if (this.seen.size > MESSAGE_DEDUPE_LIMIT) {
+      for (const [key, at] of this.seen) {
+        if (now - at < MESSAGE_DEDUPE_TTL_MS && this.seen.size <= MESSAGE_DEDUPE_LIMIT) break
+        this.seen.delete(key)
+      }
+      while (this.seen.size > MESSAGE_DEDUPE_LIMIT) {
+        const oldest = this.seen.keys().next().value
+        if (oldest === undefined) break
+        this.seen.delete(oldest)
+      }
+    }
+    return false
+  }
+
+  clear(): void {
+    this.seen.clear()
   }
 }
 
@@ -283,6 +315,8 @@ export class Hub {
   private phase: ConnectionPhase = "off"
   private appVersion?: string
   private connectNoticePending = false
+  /** 本次监听开始时刻（飞书时间轴，ms）；早于它产生的消息与卡片回调一律丢弃。 */
+  private inboundSince?: number
   private runtimeError?: { message: string; at: number }
   private subscriptions: AbortController[] = []
   private ticker?: ReturnType<typeof setInterval>
@@ -292,6 +326,7 @@ export class Hub {
   private readonly toolContexts = new WeakSet<object>()
 
   private readonly seenEvents = new Lru(2048)
+  private readonly seenMessages = new MessageDedupe()
   private readonly sessions = new Map<string, { info: SessionInfoLike; at: number }>()
   /** 会话所属目录：来自事件 location、会话信息与列表结果，用于把操作路由到正确 ctx。 */
   private readonly sessionDirectories = new Map<string, string>()
@@ -321,6 +356,8 @@ export class Hub {
   private recentCommands: { sessionID: string; text: string; at: number }[] = []
   /** 由 /remove 主动删除的会话；session.deleted 事件不应再按“焦点丢失”重复提示。 */
   private readonly selfRemovedSessions = new Set<string>()
+
+  constructor(private readonly syncListeningGate: ListeningGateSync = resolveListeningGate) {}
 
   // ---------------------------------------------------------------- lifecycle
 
@@ -377,6 +414,8 @@ export class Hub {
       this.modelContextLimits.clear()
       this.modelPages.clear()
       this.connectNoticePending = false
+      this.inboundSince = undefined
+      this.seenMessages.clear()
       void this.reactions.clear()
       for (const entry of this.progress.values()) entry.sending = false
     }
@@ -451,6 +490,8 @@ export class Hub {
     this.sessionDirectories.clear()
     this.interactions.clear()
     this.picker.clear()
+    this.inboundSince = undefined
+    this.seenMessages.clear()
     this.sessions.clear()
     this.lastSessions = []
     this.sessionPages.clear()
@@ -694,11 +735,14 @@ export class Hub {
     this.emitStatus()
     if (this.state.lastChatId) this.client.chatID = this.state.lastChatId
     await this.resolveReceiverIdentity()
+    if (!this.state.enabled) return
     try {
-      await this.client.start()
+      await this.client.start(() => this.prepareListening())
+      if (!this.state.enabled) return
       this.phase = "on"
       this.runtimeError = undefined
     } catch (error) {
+      if (!this.state.enabled) return
       this.connectNoticePending = false
       this.phase = "error"
       this.runtimeError = { message: errorMessage(error), at: Date.now() }
@@ -706,6 +750,36 @@ export class Hub {
     }
     this.emitStatus()
     this.syncTicker()
+  }
+
+  /**
+   * 每次真正开始新的监听会话前调用（由 FeishuClient.start 的启动流程触发）：
+   * 取一次飞书服务器时间作为入站门限，并清空上一会话的消息去重表。
+   */
+  private async prepareListening(): Promise<void> {
+    if (!this.options) return
+    const gate = await this.syncListeningGate(this.options.baseUrl)
+    this.inboundSince = gate.since
+    this.seenMessages.clear()
+    if (gate.calibrated) {
+      logInfo(`已同步飞书服务器时间，本次监听门限：${new Date(gate.since).toISOString()}`)
+    } else {
+      logWarn("获取飞书服务器时间失败，已回退到本机开启时间作为入站门限")
+    }
+  }
+
+  /** 早于本次监听开始的事件直接丢弃；门限存在时无法读取有效时间的事件也拒绝。 */
+  private isStaleInbound(createTime: number | undefined, scene: string): boolean {
+    if (this.inboundSince === undefined) return false
+    if (createTime === undefined || !Number.isFinite(createTime)) {
+      logWarn(`忽略缺少有效时间戳的${scene}，无法确认发生在本次监听开始之后`)
+      return true
+    }
+    if (createTime < this.inboundSince) {
+      logInfo(`忽略早于本次监听开始的${scene}（早 ${this.inboundSince - createTime}ms）`)
+      return true
+    }
+    return false
   }
 
   /** open_id 与 chat_id 按应用隔离；appId 变化时清理旧值，避免跨应用发送失败。 */
@@ -2130,6 +2204,7 @@ export class Hub {
 
   private async handleIncoming(message: IncomingMessage): Promise<void> {
     if (!this.state.enabled) return
+    if (this.isStaleInbound(message.createTime, `消息 ${message.messageID || "?"}`)) return
     const config = this.getConfig()
     if (!message.senderOpenID?.trim()) {
       this.reportProblem("拒绝缺少发送者 open_id 的消息", "消息事件缺少 sender.sender_id.open_id，无法校验发送者身份，已拒绝处理。")
@@ -2137,6 +2212,10 @@ export class Hub {
     }
     if (!this.identityMatches(message)) {
       logWarn(`忽略非配置用户的消息（${message.senderOpenID ?? message.senderUserID ?? "unknown"}）`)
+      return
+    }
+    if (message.messageID && this.seenMessages.duplicate(message.messageID)) {
+      logInfo(`忽略重复投递的消息 ${message.messageID}`)
       return
     }
     if (message.senderOpenID && this.state.receiverOpenId !== message.senderOpenID) {
@@ -3774,6 +3853,7 @@ export class Hub {
 
   async handleCardAction(action: IncomingCardAction): Promise<{ toast?: { type: "success" | "error" | "info"; content: string } }> {
     if (!this.state.enabled) return toast("info", "飞书远程已关闭")
+    if (this.isStaleInbound(action.createTime, `卡片回调 ${action.messageID || "?"}`)) return {}
     if (this.state.receiverOpenId && action.operatorOpenID && action.operatorOpenID !== this.state.receiverOpenId) {
       return toast("error", "无权操作")
     }

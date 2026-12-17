@@ -4,6 +4,7 @@ import * as Lark from "@larksuiteoapi/node-sdk"
 import type { PluginOptions } from "../options"
 import { errorMessage, logInfo, logWarn } from "../log"
 import { sanitizeCard, sanitizeMarkdownImages } from "../cards/markdown-images"
+import { toEpochMs } from "./time"
 
 /** 消息携带的资源；富文本消息里的图片与文件也按同样方式收集。 */
 export interface IncomingAttachment {
@@ -34,6 +35,7 @@ export interface IncomingCardAction {
   name?: string
   option?: string
   value: Record<string, unknown>
+  createTime?: number
 }
 
 export interface CardActionResult {
@@ -166,7 +168,26 @@ export function toIncomingMessage(data: any): IncomingMessage | undefined {
     senderOpenID: data?.sender?.sender_id?.open_id,
     senderUserID: data?.sender?.sender_id?.user_id,
     senderUnionID: data?.sender?.sender_id?.union_id,
-    createTime: message.create_time ? Number(message.create_time) : undefined,
+    createTime: toEpochMs(message.create_time),
+  }
+}
+
+/** 把卡片回调负载映射为内部动作；事件头的 create_time 经 SDK 合并后位于顶层。 */
+export function toIncomingCardAction(data: any): IncomingCardAction {
+  const context = data?.context ?? {}
+  const operator = data?.operator ?? {}
+  const action = data?.action ?? {}
+  const value = typeof action.value === "object" && action.value !== null ? (action.value as Record<string, unknown>) : {}
+  return {
+    messageID: context.open_message_id ?? "",
+    chatID: context.open_chat_id ?? "",
+    operatorOpenID: operator.open_id,
+    operatorUserID: operator.user_id,
+    tag: action.tag,
+    name: action.name,
+    option: action.option,
+    value,
+    createTime: toEpochMs(data?.create_time),
   }
 }
 
@@ -176,6 +197,9 @@ export class FeishuClient {
   private readonly client: Lark.Client
   private ws?: Lark.WSClient
   private running = false
+  private starting?: Promise<void>
+  /** 每次 stop 递增，使尚未完成的启动流程失效。 */
+  private generation = 0
 
   chatID?: string
 
@@ -193,9 +217,27 @@ export class FeishuClient {
     return this.running
   }
 
-  async start(): Promise<void> {
+  /**
+   * 建立一次新的监听会话；`prepare` 在真正连上之前执行且只执行一次。
+   * 重复调用共享同一个启动过程，避免重复连接和重复刷新入站门限。
+   */
+  async start(prepare?: () => void | Promise<void>): Promise<void> {
     if (this.running) return
+    if (this.starting) return this.starting
+    const generation = this.generation
+    const opening = this.open(prepare, generation)
+    this.starting = opening
+    try {
+      await opening
+    } finally {
+      if (this.starting === opening) this.starting = undefined
+    }
+  }
+
+  private async open(prepare: (() => void | Promise<void>) | undefined, generation: number): Promise<void> {
     this.callbacks.onState("connecting")
+    await prepare?.()
+    if (generation !== this.generation) return
 
     const dispatcher = new Lark.EventDispatcher({}).register({
       "im.message.receive_v1": async (data: any) => {
@@ -207,20 +249,7 @@ export class FeishuClient {
         })
       },
       "card.action.trigger": async (data: any) => {
-        const context = data?.context ?? {}
-        const operator = data?.operator ?? {}
-        const action = data?.action ?? {}
-        const value = typeof action.value === "object" && action.value !== null ? (action.value as Record<string, unknown>) : {}
-        const payload: IncomingCardAction = {
-          messageID: context.open_message_id ?? "",
-          chatID: context.open_chat_id ?? "",
-          operatorOpenID: operator.open_id,
-          operatorUserID: operator.user_id,
-          tag: action.tag,
-          name: action.name,
-          option: action.option,
-          value,
-        }
+        const payload = toIncomingCardAction(data)
         try {
           return await this.callbacks.onCardAction(payload)
         } catch (error) {
@@ -236,17 +265,23 @@ export class FeishuClient {
       appSecret: this.options.appSecret,
       loggerLevel: LOGGER_LEVEL[this.options.logLevel],
       onReady: () => {
+        if (generation !== this.generation) return
         this.running = true
         this.callbacks.onState("on")
         logInfo("飞书长连接已就绪")
       },
-      onReconnecting: () => this.callbacks.onState("connecting"),
+      onReconnecting: () => {
+        if (generation !== this.generation) return
+        this.callbacks.onState("connecting")
+      },
       onReconnected: () => {
+        if (generation !== this.generation) return
         this.running = true
         this.callbacks.onState("on")
         logInfo("飞书长连接已恢复")
       },
       onError: (error: Error) => {
+        if (generation !== this.generation) return
         this.running = false
         this.callbacks.onState("error", error.message)
         logWarn("飞书长连接失败", error.message)
@@ -254,11 +289,18 @@ export class FeishuClient {
     })
 
     await this.ws.start({ eventDispatcher: dispatcher })
+    if (generation !== this.generation) {
+      this.ws?.close({ force: true })
+      this.ws = undefined
+      return
+    }
     this.running = true
   }
 
   stop(): void {
+    this.generation += 1
     this.running = false
+    this.starting = undefined
     try {
       this.ws?.close({ force: true })
     } catch (error) {

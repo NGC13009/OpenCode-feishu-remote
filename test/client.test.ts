@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { fileSize, isImagePath, toIncomingMessage } from "../src/feishu/client"
+import { FeishuClient, fileSize, isImagePath, toIncomingCardAction, toIncomingMessage } from "../src/feishu/client"
 
 const root = resolve(".temp", `client-test-${crypto.randomUUID()}`)
 
@@ -117,6 +117,27 @@ describe("飞书消息解析", () => {
     expect(toIncomingMessage(event({ message_id: "om_1" }))).toBeUndefined()
   })
 
+  test("卡片回调提取事件头时间并归一为毫秒", () => {
+    const base = {
+      context: { open_message_id: "om_card", open_chat_id: "oc_1" },
+      operator: { open_id: "ou_1" },
+      action: { tag: "button", value: { a: "help" } },
+    }
+    expect(toIncomingCardAction({ ...base, create_time: "1700000000000" })).toEqual({
+      messageID: "om_card",
+      chatID: "oc_1",
+      operatorOpenID: "ou_1",
+      operatorUserID: undefined,
+      tag: "button",
+      name: undefined,
+      option: undefined,
+      value: { a: "help" },
+      createTime: 1_700_000_000_000,
+    })
+    expect(toIncomingCardAction({ ...base, create_time: "1700000000000000" }).createTime).toBe(1_700_000_000_000)
+    expect(toIncomingCardAction(base).createTime).toBeUndefined()
+  })
+
   test("正文不是合法 JSON 时按空文本处理", () => {
     const message = toIncomingMessage(
       event({
@@ -127,6 +148,99 @@ describe("飞书消息解析", () => {
       }),
     )
     expect(message?.text).toBe("")
+  })
+})
+
+describe("连接启动准备", () => {
+  test("并发 start 共享一次准备，停止后再次启动重新准备", async () => {
+    const client = new FeishuClient(
+      {
+        appId: "invalid",
+        appSecret: "secret",
+        receiverId: "ou_1",
+        receiverType: "open_id",
+        baseUrl: "https://open.feishu.cn",
+        logLevel: "error",
+      },
+      {
+        onMessage: () => {},
+        onCardAction: () => ({}),
+        onState: () => {},
+        onChat: () => {},
+      },
+    )
+    const prepared: number[] = []
+    const originalLog = console.log
+    console.log = () => undefined
+    try {
+      const first = client.start(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        prepared.push(1)
+      })
+      const second = client.start(() => {
+        prepared.push(2)
+      })
+      await Promise.all([first, second])
+      expect(prepared).toEqual([1])
+
+      await client.start(() => {
+        prepared.push(3)
+      })
+      expect(prepared).toEqual([1])
+
+      client.stop()
+      await client.start(() => {
+        prepared.push(4)
+      })
+      expect(prepared).toEqual([1, 4])
+    } finally {
+      console.log = originalLog
+      client.stop()
+    }
+  })
+
+  test("准备期间停止会取消本次启动，之后可重新启动", async () => {
+    const client = new FeishuClient(
+      {
+        appId: "invalid",
+        appSecret: "secret",
+        receiverId: "ou_1",
+        receiverType: "open_id",
+        baseUrl: "https://open.feishu.cn",
+        logLevel: "error",
+      },
+      {
+        onMessage: () => {},
+        onCardAction: () => ({}),
+        onState: () => {},
+        onChat: () => {},
+      },
+    )
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const prepared: number[] = []
+    const originalLog = console.log
+    console.log = () => undefined
+    try {
+      const first = client.start(async () => {
+        prepared.push(1)
+        await blocked
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      client.stop()
+      await client.start(() => {
+        prepared.push(2)
+      })
+      release()
+      await first
+      expect(prepared).toEqual([1, 2])
+      expect(client.active).toBe(true)
+    } finally {
+      console.log = originalLog
+      client.stop()
+    }
   })
 })
 
