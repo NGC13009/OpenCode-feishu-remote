@@ -2,7 +2,7 @@
 
 本文件记录 opencode-feishu-remote 各版本的变更内容，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [1.3.5] - 2026-12-20
 
 ### 变更
 
@@ -145,7 +145,8 @@
 - 面向 OpenCode V2，开发基线为 `v2.5.1`。
 - 镜像不按工作区过滤：本地与其他项目的操作同样会推送到飞书，工作区只决定新建会话与 `/sessions` 列表范围。
 
-[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.3.4...HEAD
+[Unreleased]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.3.5...HEAD
+[1.3.5]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.3.3...v1.3.4
 [1.3.0]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/NGC13009/OpenCode-feishu-remote/compare/v1.2.1...v1.2.2
