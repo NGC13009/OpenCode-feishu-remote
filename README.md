@@ -136,7 +136,7 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 
 凭据文件里的字段优先于 `opencode.jsonc` 的 `options`，缺失的字段才会回落到 `options`。凭据路径可用 `OPENCODE_FEISHU_REMOTE_SECRETS` 指向其他文件。
 
-`receiverType` 为 `open_id` 时注意 `open_id` 是**按应用隔离**的：不同飞书应用拿到的 open_id 不一样，跨应用使用会报 `open_id cross app`。不确定时先用 `email`。
+`receiverType` 为 `open_id` 时注意 `open_id` 是**按应用隔离**的：不同飞书应用拿到的 open_id 不一样，跨应用使用会报 `open_id cross app`。不确定时先用 `email`；使用 `email` 时需要在飞书后台开通 `contact:user.id:readonly` 权限，用于将邮箱解析为当前应用的 `open_id`。
 
 > [!NOTE]
 > 大多数正常情况下，使用Email就可以。
@@ -152,7 +152,7 @@ OpenCode V2 默认在某个目录（location）闲置 **60 分钟**后卸载它�
 1. 能力：添加机器人。
 2. 事件与回调 → 事件配置 → 订阅方式：**使用长连接接收事件**；添加事件 `im.message.receive_v1`。
 3. 事件与回调 → 回调配置 → 订阅方式：**使用长连接接收回调**；添加回调 `card.action.trigger`（新版卡片回传交互）。
-4. 权限：`im:message`、`im:message:send_as_bot`、`im:resource`、`im:chat:readonly`；接收者类型为邮箱时建议同时开通 `contact:user.base:readonly`。
+4. 权限：`im:message`、`im:message:send_as_bot`、`im:resource`、`im:chat:readonly`；接收者类型为邮箱时还需开通 `contact:user.id:readonly`（用于按邮箱解析 `open_id`，建议同时开通 `contact:user.base:readonly`）。
     可以批量导入所需权限，复制下面的权限配置然后批量导入到飞书机器人的权限配置中：
 
     ```json

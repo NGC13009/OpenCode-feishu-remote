@@ -2,6 +2,16 @@
 
 本文件记录 opencode-feishu-remote 各版本的变更内容，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 变更
+
+- README 补充接收者类型为邮箱时需在飞书后台开通 `contact:user.id:readonly` 权限的说明。
+
+### 修复
+
+- 修复旧版本状态文件缺少 `receiverAppId` 时升级并更换 `appId` 后未清理旧应用 `receiverOpenId` 与 `lastChatId` 的问题：按 `appId` 变化处理并清空发送会话标识，避免跨应用发送报 `open_id cross app` 或找不到会话。
+
 ## [1.3.4] - 2026-12-17
 
 ### 变更

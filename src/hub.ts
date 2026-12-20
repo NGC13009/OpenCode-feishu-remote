@@ -782,16 +782,23 @@ export class Hub {
     return false
   }
 
-  /** open_id 与 chat_id 按应用隔离；appId 变化时清理旧值，避免跨应用发送失败。 */
+  /** open_id 与 chat_id 按应用隔离；appId 变化或旧状态缺少所属应用时清理旧值，避免跨应用发送失败。 */
   private syncReceiverApp(appId: string): void {
     const current = this.state.receiverAppId
     if (current === appId) return
-    if (current === undefined) {
-      this.persist({ receiverAppId: appId })
-      return
+    const hasStaleReceiver = this.state.receiverOpenId !== undefined || this.state.lastChatId !== undefined
+    if (hasStaleReceiver) {
+      logInfo(
+        current === undefined
+          ? "旧状态未记录所属 appId，清理旧的接收者与会话标识"
+          : "检测到飞书 appId 变化，清理旧的接收者与会话标识",
+      )
     }
-    logInfo("检测到飞书 appId 变化，清理旧的接收者与会话标识")
-    this.persist({ receiverAppId: appId, receiverOpenId: undefined, lastChatId: undefined })
+    this.persist(
+      hasStaleReceiver
+        ? { receiverAppId: appId, receiverOpenId: undefined, lastChatId: undefined }
+        : { receiverAppId: appId },
+    )
     if (this.client) this.client.chatID = undefined
   }
 
