@@ -40,6 +40,12 @@ describe("行为配置合并", () => {
     expect(config.result.maxChars).toBe(100)
   })
 
+  test("子任务运行中状态默认不发送，可在通知配置中开启", () => {
+    expect(DEFAULT_CONFIG.notifications.subagentRunning).toBe(false)
+    expect(mergeConfig({}).notifications.subagentRunning).toBe(false)
+    expect(mergeConfig({ notifications: { subagentRunning: true } }).notifications.subagentRunning).toBe(true)
+  })
+
   test("连接提示与处理表情可配置", () => {
     const config = mergeConfig({
       notifications: { connect: false, disconnect: false },

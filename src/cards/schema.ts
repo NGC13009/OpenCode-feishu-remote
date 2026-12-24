@@ -176,6 +176,7 @@ export interface SessionCardStatus {
 /** 会话卡片状态的单一真相源：标题只取图标，底部归属行取图标与简短文案。 */
 export const SESSION_STATUS = {
   progressRunning: { icon: "⏳", label: "工作中", kind: "执行过程" },
+  progressSubagent: { icon: "⚪", label: "子任务运行中", kind: "执行过程" },
   progressDone: { icon: "⭕", label: "完成", kind: "执行过程" },
   progressError: { icon: "🔴", label: "出错", kind: "执行过程" },
   progressCancelled: { icon: "⚪", label: "已取消", kind: "执行过程" },

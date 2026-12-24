@@ -45,6 +45,8 @@ export class ProgressCard {
   reasoning = ""
   text = ""
   messageID?: string
+  /** 父会话模型已暂停、等待后台子任务完成；不是终态，唤醒后会重新回到运行中。 */
+  waitingForSubagent = false
   private assistantMessageID?: string
   /** 已投影到权限/提问等卡片的正文字符数；过程卡只表达尚未投影的部分。 */
   private deliveredChars = 0
@@ -251,9 +253,17 @@ export class ProgressCard {
     return true
   }
 
+  /** 标记/清除等待子任务状态；只影响非终态卡片，返回状态是否变化。 */
+  setSubagentWaiting(waiting: boolean): boolean {
+    if (this.finished || this.waitingForSubagent === waiting) return false
+    this.waitingForSubagent = waiting
+    return true
+  }
+
   finish(status: ProgressStatus, note?: string): void {
     if (this.finished) return
     this.status = status
+    this.waitingForSubagent = false
     this.endedAt = Date.now()
     this.warning = undefined
     if (note) this.note = note
@@ -356,7 +366,10 @@ export class ProgressCard {
     if (noteParts.some((item) => item.length > 0)) {
       elements.push(md(`*${noteParts.filter((item) => item.length > 0).join(" · ")}*`))
     }
-    const status = STATUS_META[this.status]
+    const status =
+      this.status === "running" && this.waitingForSubagent && config.notifications.subagentRunning
+        ? SESSION_STATUS.progressSubagent
+        : STATUS_META[this.status]
     const footer = sessionFooter({
       sessionTitle: this.meta.title,
       directory: this.meta.directory,

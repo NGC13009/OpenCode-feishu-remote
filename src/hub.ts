@@ -178,6 +178,15 @@ interface ProgressEntry {
   retryNotice?: RetryNoticeState
 }
 
+/** 正在运行的后台子任务作业；父会话等待它们完成时不能按本轮结束处理。 */
+interface SubagentJobState {
+  id: string
+  sessionID: string
+  childSessionID?: string
+  agent?: string
+  description?: string
+}
+
 interface SessionPageState {
   directory?: string
   page: number
@@ -330,6 +339,8 @@ export class Hub {
   private readonly sessions = new Map<string, { info: SessionInfoLike; at: number }>()
   /** 会话所属目录：来自事件 location、会话信息与列表结果，用于把操作路由到正确 ctx。 */
   private readonly sessionDirectories = new Map<string, string>()
+  private readonly sessionParents = new Map<string, string>()
+  private readonly activeSubagentJobs = new Map<string, SubagentJobState>()
   private readonly inflightSessions = new Map<string, Promise<SessionLookup>>()
   private readonly progress = new Map<string, ProgressEntry>()
   private readonly dirty = new Set<string>()
@@ -416,6 +427,8 @@ export class Hub {
       this.connectNoticePending = false
       this.inboundSince = undefined
       this.seenMessages.clear()
+      this.activeSubagentJobs.clear()
+      this.sessionParents.clear()
       void this.reactions.clear()
       for (const entry of this.progress.values()) entry.sending = false
     }
@@ -488,6 +501,8 @@ export class Hub {
     this.client = undefined
     this.locations.clear()
     this.sessionDirectories.clear()
+    this.sessionParents.clear()
+    this.activeSubagentJobs.clear()
     this.interactions.clear()
     this.picker.clear()
     this.inboundSince = undefined
@@ -1136,9 +1151,16 @@ export class Hub {
           this.recoverRetry(data.sessionID)
           this.withProgress(data.sessionID, (card) => card.stepFirstToken())
           break
+        case "experimental.job.updated":
+          this.trackSubagentJob(data.info)
+          break
         case "session.execution.succeeded":
           this.recoverRetry(data.sessionID)
-          await this.onExecutionEnd(data.sessionID, "done", undefined)
+          if ((await this.activeSubagentJobsFor(data.sessionID)).length > 0) {
+            await this.onExecutionWaiting(data.sessionID, config)
+          } else {
+            await this.onExecutionEnd(data.sessionID, "done", undefined)
+          }
           break
         case "session.execution.failed":
           await this.onExecutionEnd(data.sessionID, "error", formatSessionError(data.error))
@@ -1165,6 +1187,9 @@ export class Hub {
           await this.onInbox(data, config)
           break
         case "session.created":
+          if (typeof data.parentID === "string" && typeof data.sessionID === "string") {
+            this.sessionParents.set(data.sessionID, data.parentID)
+          }
           if (config.notifications.sessionCreated && !data.parentID) await this.onSessionCreated(data)
           break
         case "session.agent.selected":
@@ -1404,10 +1429,16 @@ export class Hub {
     if (!sessionID || !this.sessionInPushScope(sessionID)) return
     const current = this.progress.get(sessionID)
     if (current && !current.card.finished) {
-      // 上一轮没有收到结束事件就开了新一轮：先把旧卡片封口，避免它永久停在“运行中”。
-      this.settleRetryNotice(sessionID, "cancelled")
-      current.card.finish("cancelled", "新一轮开始前已自动封口")
-      void this.flushProgressNow(sessionID)
+      if (current.card.waitingForSubagent) {
+        // 子任务完成后父会话被唤醒，继续沿用同一张过程卡，不能按“上一轮残留”封口。
+        current.card.setSubagentWaiting(false)
+        if (!current.suppressed) this.dirty.add(sessionID)
+      } else {
+        // 上一轮没有收到结束事件就开了新一轮：先把旧卡片封口，避免它永久停在“运行中”。
+        this.settleRetryNotice(sessionID, "cancelled")
+        current.card.finish("cancelled", "新一轮开始前已自动封口")
+        void this.flushProgressNow(sessionID)
+      }
     }
     const entry = this.liveProgress(sessionID)
     if (!entry.suppressed) this.dirty.add(sessionID)
@@ -1706,6 +1737,103 @@ export class Hub {
   }
 
   // ---------------------------------------------------------------- session lifecycle
+
+  /** 记录后台子任务作业：只关心运行中的 subagent，结束事件按 job id 清理。 */
+  private trackSubagentJob(raw: unknown): void {
+    if (typeof raw !== "object" || raw === null) return
+    const info = raw as Record<string, unknown>
+    if (info.kind !== "subagent") return
+    const id = typeof info.id === "string" ? info.id : ""
+    const sessionID = typeof info.sessionID === "string" ? info.sessionID : ""
+    if (!id || !sessionID) return
+    if (info.status !== "running") {
+      this.activeSubagentJobs.delete(id)
+      return
+    }
+    this.activeSubagentJobs.set(id, {
+      id,
+      sessionID,
+      childSessionID: typeof info.childSessionID === "string" ? info.childSessionID : undefined,
+      agent: typeof info.agent === "string" ? info.agent : undefined,
+      description: typeof info.description === "string" ? info.description : undefined,
+    })
+  }
+
+  private sessionParentID(sessionID: string): string | undefined {
+    return this.sessionParents.get(sessionID) ?? this.sessions.get(sessionID)?.info.parentID
+  }
+
+  private isDescendantSession(sessionID: string, ancestorID: string): boolean {
+    let current: string | undefined = sessionID
+    const seen = new Set<string>()
+    while (current && !seen.has(current)) {
+      if (current === ancestorID) return true
+      seen.add(current)
+      current = this.sessionParentID(current)
+    }
+    return false
+  }
+
+  /**
+   * 找出仍在该会话（含其后代）运行的后台子任务。
+   * 优先用实时 job 事件；插件中途加载错过事件时，再查直接子会话的 busy 状态兜底。
+   */
+  private async activeSubagentJobsFor(sessionID: string | undefined): Promise<SubagentJobState[]> {
+    if (!sessionID) return []
+    const tracked = [...this.activeSubagentJobs.values()].filter((job) => this.isDescendantSession(job.sessionID, sessionID))
+    if (tracked.length > 0) return tracked
+
+    const ctx = this.ctxForSession(sessionID)
+    if (!ctx || typeof ctx.session?.list !== "function") return []
+    const directory = this.sessions.get(sessionID)?.info.location?.directory ?? this.sessionDirectorySync(sessionID)
+    try {
+      const result = await ctx.session.list({
+        parentID: sessionID,
+        archived: false,
+        limit: 50,
+        order: "desc",
+        ...(directory ? { directory } : {}),
+      })
+      const items = (result?.data ?? []) as unknown as SessionInfoLike[]
+      return items
+        .filter((info) => {
+          const busy = info.time?.busy
+          return typeof busy === "number" && (info.time?.idle ?? 0) < busy
+        })
+        .map((info) => ({
+          id: `session:${info.id}`,
+          sessionID,
+          childSessionID: info.id,
+          agent: info.agent,
+          description: info.title,
+        }))
+    } catch (error) {
+      logWarn(`检查运行中的子任务失败（${sessionID}）`, errorMessage(error))
+      return []
+    }
+  }
+
+  /**
+   * 父会话只是在等待后台子任务：保持本轮未结束，不发完成结果、不释放反应、不清理交互。
+   * 默认不把暂停文案推到卡片上；开启 `notifications.subagentRunning` 时过程卡显示「⚪ 子任务运行中」。
+   */
+  private async onExecutionWaiting(sessionID: string | undefined, config: RemoteConfig): Promise<void> {
+    if (!sessionID) return
+    const entry = this.progress.get(sessionID)
+    if (!entry || entry.card.finished) return
+    entry.card.setSubagentWaiting(true)
+    let changed = false
+    if (!config.notifications.subagentRunning) {
+      // 默认不把暂停文案发出去；也清掉待发送文本，避免之后被当成最终结果复用。
+      changed = entry.card.undeliveredText().text.trim().length > 0
+      entry.card.resetText()
+    }
+    if (!entry.suppressed) this.dirty.add(sessionID)
+    if (!entry.suppressed && (config.notifications.subagentRunning || (changed && entry.card.messageID))) {
+      await this.flushProgressNow(sessionID)
+    }
+    logInfo(`会话等待后台子任务，保持运行状态（${sessionID}）`)
+  }
 
   private async onExecutionEnd(sessionID: string | undefined, status: "done" | "error" | "cancelled", detail?: string): Promise<void> {
     if (!sessionID) return
@@ -2514,6 +2642,7 @@ export class Hub {
         const value = info as unknown as SessionInfoLike
         this.sessions.set(sessionID, { info: value, at: Date.now() })
         this.rememberSessionDirectory(sessionID, value.location?.directory)
+        if (typeof value.parentID === "string" && value.parentID) this.sessionParents.set(sessionID, value.parentID)
         return { status: "ok", info: value }
       })
       .catch((error): SessionLookup => {

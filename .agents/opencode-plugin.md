@@ -44,6 +44,7 @@
 - `session.execution.started` 每轮触发一次；一轮对话一张过程卡。上一轮已封口时必须新建卡片，不能复用旧消息：飞书里 patch 的消息停留在原位置，复用会让新一轮的卡片留在上一轮的位置，用户在聊天底部看不到动态卡片（表现为“只有结果卡”）。
 - OpenCode 版本从 `ctx.app.version` 读取；插件自身版本单一真相源是 `package.json` 的 `version`，`src/version.ts` 直接读取它导出 `VERSION`，不要在别处硬编码版本号。
 - 状态文件新增按 `appId` 隔离的缓存字段时，旧状态缺少归属字段（如 `receiverAppId`）必须按 `appId` 变化迁移并清掉旧缓存，不能只补写归属字段保留旧值。
+- `session.execution.succeeded` 只表示本轮模型工作结束，父会话可能仍有后台子任务在运行（`experimental.job.updated` 的 `info.kind === "subagent"` 且 `status === "running"`）。此时不能按完成封口或发结果卡，应保留过程卡与反应，等父会话被唤醒后的新 `execution.started` 继续同一张卡；插件中途加载错过 job 事件时可用 `session.list({ parentID })` 中子会话的 `time.busy > idle` 兜底。默认不展示该等待态，开启 `notifications.subagentRunning` 才在过程卡显示「⚪ 子任务运行中」并保留暂停文案。
 - `Session.Info.time` 暴露 `busy`（本轮开始）、`idle`（最近一轮结束）、`viewed`（用户最后查看），配合 `outcome`（`succeeded`/`failed`/`interrupted`）可以复刻 TUI 的「已完成未读」圆点，不需要插件自己记录已读状态。
 - `session.list` 不传 `directory` 时按全局会话读取（`listWorkspaces` 依赖这一点发现工作区）；统计活跃情况时用 `parentID: null` 排除子会话。
 - `/sessions all` 走 `fetchSessionPage(page, true)`：不传 `directory`，翻页状态用 `directory === undefined` 区分“全部项目”。新增会话列表入口时不要丢掉这个参数，否则会把全局列表悄悄缩回当前工作区。

@@ -305,6 +305,7 @@ sequenceDiagram
   "notifications": {
     "permission": true, "question": true, "complete": true,
     "error": true, "plan": true, "interrupted": true, "sessionCreated": false,
+    "subagentRunning": false,         // 等待后台子任务时过程卡是否显示「⚪ 子任务运行中」，并保留暂停文案
     "connect": true,                  // 连接后发一条富文本消息：提示 + 焦点会话与工作区
     "disconnect": true                // 关闭桥接前发一条“已关闭”提示
   },
@@ -317,6 +318,8 @@ sequenceDiagram
 ```
 
 镜像范围只看会话类型，不看工作区：`root`（默认）会把所有目录下的根会话事件发到飞书，只排除子代理；`focus` 只接收焦点会话，`all` 连子代理一起接收。工作区只影响新建会话与 `/sessions` 列表的范围。运行中可用 `/push [focus|root|all|auto]` 覆盖，覆盖值记在状态文件；切到 `focus` 会清掉其它会话在插件内存中的进度与待处理交互，重新放开只接收新事件，不补发历史。
+
+父会话启动后台子任务后会暂时停下等待，OpenCode 此时仍可能发出 `session.execution.succeeded`；插件会识别仍在运行的子任务，不把这种状态当作本轮完成，也不会发送暂停文案或完成卡。默认（`notifications.subagentRunning: false`）过程卡保持「⏳ 工作中」并隐藏暂停文案；设为 `true` 时过程卡改为「⚪ 子任务运行中」并保留该段文案。子任务结束后父会话被唤醒，会继续使用同一张过程卡并在真正完成时发送结果。
 
 ### 运行与验证
 
@@ -471,7 +474,7 @@ OpenCode 指令同样支持唯一前缀：当前项目只有 `review` 时，`/re
 
 | 序号 | 卡片 | 标题（焦点 / 其他会话） | 底部归属首行（焦点 / 其他会话） | 颜色 | 发送时机与状态 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | 过程卡 | 运行中：`🎯⏳ · <会话标题>` / `💬⏳ · <会话标题>`<br>完成：`🎯⭕ · <会话标题>` / `💬⭕ · <会话标题>`<br>出错：`🎯🔴 · <会话标题>` / `💬🔴 · <会话标题>`<br>已取消：`🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>` | 运行中：`🎯 焦点 · ⏳ 工作中 · 执行过程` / `💬 其他 · ⏳ 工作中 · 执行过程`<br>完成：`🎯 焦点 · ⭕ 完成 · 执行过程` / `💬 其他 · ⭕ 完成 · 执行过程`<br>出错：`🎯 焦点 · 🔴 出错 · 执行过程` / `💬 其他 · 🔴 出错 · 执行过程`<br>已取消：`🎯 焦点 · ⚪ 已取消 · 执行过程` / `💬 其他 · ⚪ 已取消 · 执行过程` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 每轮开始时创建，在同一张卡片上静默更新；状态依次为运行中、完成、出错、已取消 |
+| 1 | 过程卡 | 运行中：`🎯⏳ · <会话标题>` / `💬⏳ · <会话标题>`<br>子任务运行中（可选）：`🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>`<br>完成：`🎯⭕ · <会话标题>` / `💬⭕ · <会话标题>`<br>出错：`🎯🔴 · <会话标题>` / `💬🔴 · <会话标题>`<br>已取消：`🎯⚪ · <会话标题>` / `💬⚪ · <会话标题>` | 运行中：`🎯 焦点 · ⏳ 工作中 · 执行过程` / `💬 其他 · ⏳ 工作中 · 执行过程`<br>子任务运行中（可选）：`🎯 焦点 · ⚪ 子任务运行中 · 执行过程` / `💬 其他 · ⚪ 子任务运行中 · 执行过程`<br>完成：`🎯 焦点 · ⭕ 完成 · 执行过程` / `💬 其他 · ⭕ 完成 · 执行过程`<br>出错：`🎯 焦点 · 🔴 出错 · 执行过程` / `💬 其他 · 🔴 出错 · 执行过程`<br>已取消：`🎯 焦点 · ⚪ 已取消 · 执行过程` / `💬 其他 · ⚪ 已取消 · 执行过程` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#8f959e;color:#1f2329">灰</span> | 每轮开始时创建，在同一张卡片上静默更新；状态依次为运行中、子任务运行中（`notifications.subagentRunning`，默认关闭）、完成、出错、已取消 |
 | 2 | 结果卡 | `🎯🟢 · <会话标题>` / `💬🟢 · <会话标题>`<br>超长分片追加 ` · 1/N` | `🎯 焦点 · 🟢 完成` / `💬 其他 · 🟢 完成` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#34c724;color:#1f2329">绿</span> | 本轮有最终回答；超长时拆成多张，每张标题追加 `1/N` 进度 |
 | 3 | 计划卡 | `🎯🟠 · <会话标题>` / `💬🟠 · <会话标题>` | `🎯 焦点 · 🟠 计划完成` / `💬 其他 · 🟠 计划完成` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#ff8800;color:#1f2329">橙</span> | plan agent 完成一轮 |
 | 4 | 错误卡 | `🎯🔴 · <会话标题>` / `💬🔴 · <会话标题>` | `🎯 焦点 · 🔴 出错` / `💬 其他 · 🔴 出错` | <span style="display:inline-block;padding:1px 8px;border-radius:4px;background:#f54a45;color:#1f2329">红</span> | 本轮失败，`notifications.error` |

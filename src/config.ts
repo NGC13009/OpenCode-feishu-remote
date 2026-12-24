@@ -41,6 +41,8 @@ export interface RemoteConfig {
     plan: boolean
     interrupted: boolean
     sessionCreated: boolean
+    /** 父会话等待后台子任务时，过程卡是否显示「⚪ 子任务运行中」；默认只保持运行中且不发送暂停文案。 */
+    subagentRunning: boolean
     /** 长连接建立后发一条“已连接”提示。 */
     connect: boolean
     /** 关闭桥接前发一条“已关闭”提示。 */
@@ -98,6 +100,7 @@ export const DEFAULT_CONFIG: RemoteConfig = {
     plan: true,
     interrupted: true,
     sessionCreated: false,
+    subagentRunning: false,
     connect: true,
     disconnect: true,
   },
@@ -188,6 +191,7 @@ export function mergeConfig(input: unknown): RemoteConfig {
       plan: bool(notifications.plan, d.notifications.plan),
       interrupted: bool(notifications.interrupted, d.notifications.interrupted),
       sessionCreated: bool(notifications.sessionCreated, d.notifications.sessionCreated),
+      subagentRunning: bool(notifications.subagentRunning, d.notifications.subagentRunning),
       connect: bool(notifications.connect, d.notifications.connect),
       disconnect: bool(notifications.disconnect, d.notifications.disconnect),
     },
